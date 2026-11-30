@@ -15,6 +15,7 @@ SEC 는 User-Agent 에 연락처를 요구 → SEC_USER_AGENT 로 바꿀 수 있
 """
 import asyncio
 import json
+import re
 import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, date, timedelta
@@ -85,9 +86,50 @@ _result: dict | None = None
 _lock = asyncio.Lock()
 
 
+DEFAULT_UA = "StockApp/1.0 personal-research contact@example.com"
+
+
+def ua_problem(v: str) -> str | None:
+    """SEC_USER_AGENT 값 점검 → 문제 설명 (괜찮으면 None). SEC 는 '이름 이메일' 형식을 요구"""
+    v = (v or "").strip()
+    if not v:
+        return None
+    if not v.isascii():
+        return "SEC_USER_AGENT 에 한글 등 영문이 아닌 글자가 있음 — 영문 이름 + 이메일로 (예: Hong GilDong hong@naver.com)"
+    if not re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", v):
+        return "SEC_USER_AGENT 에 이메일 주소가 없음 — SEC 는 '이름 이메일' 형식을 요구 (예: Hong GilDong hong@naver.com)"
+    if re.search(r"@example\.(com|org|net)", v, re.I) or "내이메일" in v:
+        return "SEC_USER_AGENT 가 예시 주소 그대로임 — 본인 이메일로 바꾸세요"
+    return None
+
+
 def _ua() -> str:
-    # SEC 는 연락처 없는 User-Agent 를 일부 주소(company_tickers.json 등)에서 막음 → 기본값은 예시 주소. 본인 연락처로 바꾸길 권장
-    return (getattr(settings, "sec_user_agent", "") or "").strip() or "StockApp/1.0 personal-research contact@example.com"
+    # SEC 는 연락처 없는 User-Agent 를 막음 → 기본값은 예시 주소. 본인 '이름 이메일' 로 바꾸길 권장.
+    # 형식이 잘못된 값(한글·이메일 없음)은 보내지 않고 기본값을 씀 (한글은 HTTP 헤더에 못 넣음)
+    v = (getattr(settings, "sec_user_agent", "") or "").strip()
+    return v if v and v.isascii() and "@" in v else DEFAULT_UA
+
+
+class SecBlocked(RuntimeError):
+    """SEC 가 이 PC(IP)·User-Agent 를 막음 (403) — 더 보내면 차단이 길어지니 그 자리에서 멈춤"""
+
+
+def sec_block_reason(status: int, body: str) -> str:
+    """SEC 403 응답 본문 → 한국어 원인 + 해결 방법"""
+    b = (body or "").lower()
+    if "rate threshold" in b or "request rate" in b:
+        why = "짧은 시간에 요청이 너무 많아 SEC 가 이 IP 를 잠시(보통 10분) 막음 — 1시간 뒤 자동으로 다시 시도"
+    elif "undeclared automated tool" in b or "user agent" in b or "user-agent" in b:
+        why = "SEC 가 User-Agent(누가 보내는지)를 거부 — backend/.env 에 SEC_USER_AGENT=영문이름 본인이메일 (예: Hong GilDong hong@naver.com) 넣고 서버 다시 켜기"
+    else:
+        why = ("SEC 가 이 PC·서버의 접속을 막음 — backend/.env 에 SEC_USER_AGENT=영문이름 본인이메일 을 넣고 서버를 다시 켜 보세요. "
+               "그래도 같으면 이 IP(클라우드·VPN 등)를 SEC 가 막은 것일 수 있음")
+    p = ua_problem(getattr(settings, "sec_user_agent", "") or "")
+    if p:
+        why += f" · 설정 확인: {p}"
+    elif not (getattr(settings, "sec_user_agent", "") or "").strip():
+        why += " · 지금 SEC_USER_AGENT 비어 있음(예시 주소로 보냄)"
+    return f"SEC HTTP {status} — {why}"
 
 
 # ---------------- 파싱 (순수 함수) ----------------
@@ -295,6 +337,10 @@ def validate(signals: list, closes: dict, bench: str = "SPY") -> dict:
 async def _sec_get(client: httpx.AsyncClient, url: str):
     await asyncio.sleep(0.15)       # SEC: 초당 10회 이하
     r = await client.get(url)
+    if r.status_code == 403:
+        raise SecBlocked(sec_block_reason(403, r.text[:3000]))
+    if r.status_code == 429:
+        raise SecBlocked(sec_block_reason(429, "request rate threshold"))
     if r.status_code != 200:
         raise RuntimeError(f"SEC HTTP {r.status_code} ({url.split('/')[-1][:40]})")
     return r
@@ -569,12 +615,19 @@ async def _recent_moves(subs: dict) -> dict:
             for v in tick_json.values():
                 by_cik.setdefault(int(v["cik_str"]), v["ticker"].replace(".", "-"))
             ciks = {g[0]: g[3] for g in GURUS}
+            blocked = None
             for key, sub in subs.items():
                 parsed = []
                 for f in gr.recent_filings(sub, since)[:gr.MAX_PER_GURU]:
                     if f["acc"] not in mcache:
+                        if blocked:      # SEC 가 막았으면 더 안 보냄 — 받아 둔 공시만으로 (나머진 다음에)
+                            continue
                         try:
                             mcache[f["acc"]] = await _load_recent(client, ciks[key], f)
+                        except SecBlocked as e:
+                            blocked = str(e)
+                            _status["errors"].append(f"Form 4·13D/13G 멈춤: {blocked}")
+                            continue
                         except Exception as e:   # noqa: BLE001 — 그 공시만 건너뜀 (저장 안 해서 다음에 다시)
                             fails.append(f"{key} {f['form']} {f['filed']}: {str(e)[:60]}")
                             continue
@@ -663,6 +716,7 @@ async def refresh(force: bool = False) -> dict:
             cache = _read(_FILINGS_FILE, {})       # acc -> 저장본
             cmap = _read(_CUSIP_FILE, {})
             filings: dict = {}
+            blocked = None
             subs: dict = {}                         # 대가 → SEC submissions (최근 Form 4·13D/13G 목록용)
             async with httpx.AsyncClient(headers={"User-Agent": _ua(), "Accept-Encoding": "gzip, deflate"},
                                          timeout=30.0, follow_redirects=True) as client:
@@ -677,6 +731,11 @@ async def refresh(force: bool = False) -> dict:
                             got.append({**cache[f["acc"]], "acc": f["acc"], "filed": f["filed"], "period": f["period"], "sec_name": sec_name})
                         if got:
                             filings[key] = got
+                    except SecBlocked as e:
+                        # 막힌 상태에서 나머지 대가를 계속 부르면 차단만 길어짐 → 바로 멈춤 (받아 둔 공시는 그대로 씀)
+                        blocked = str(e)
+                        _status["errors"].append(f"{name}: {blocked}")
+                        break
                     except Exception as e:
                         _status["errors"].append(f"{name}: {str(e)[:120]}")
                     _status["done"] += 1
@@ -684,6 +743,8 @@ async def refresh(force: bool = False) -> dict:
             cache = {a: v for a, v in cache.items() if a in keep or not filings}
             _write(_FILINGS_FILE, cache)
             if not filings:
+                if blocked:
+                    raise RuntimeError("SEC 13F 를 하나도 못 받음 — " + blocked)
                 raise RuntimeError("SEC 13F 를 하나도 못 받음 — " + " / ".join(_status["errors"][:2]))
 
             # CUSIP → 티커 (최근 2분기 보유 0.2%↑ + 검증용 1%↑)
@@ -784,7 +845,8 @@ def result() -> dict | None:
 
 
 def status() -> dict:
-    return dict(_status)
+    v = (getattr(settings, "sec_user_agent", "") or "").strip()
+    return {**_status, "sec_user_agent": {"set": bool(v), "problem": ua_problem(v)}}
 
 
 def stale() -> bool:

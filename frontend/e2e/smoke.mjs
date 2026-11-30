@@ -283,6 +283,18 @@ async function run() {
     await page.getByTestId("quote-card").waitFor();
   });
 
+  await test("투자 대가: SEC 403 실패·User-Agent 설정 문제 안내", {
+    api: makeApi({ "GET /api/gurus": { ...SF.GURUS, status: { ...SF.GURUS.status,
+      message: "실패: SEC 13F 를 하나도 못 받음 — 워런 버핏: SEC HTTP 403 — SEC 가 User-Agent(누가 보내는지)를 거부",
+      sec_user_agent: { set: true, problem: "SEC_USER_AGENT 에 이메일 주소가 없음 — SEC 는 '이름 이메일' 형식을 요구" } } } }),
+  }, async (page) => {
+    await page.goto(`${BASE}/gurus`);
+    await page.getByTestId("guru-list").waitFor();
+    const f = await page.locator(".gurus-fail").innerText();
+    expect(f.includes("SEC HTTP 403") && f.includes("예전에 받은 결과"), `실패 안내 없음: ${f}`);
+    expect((await page.locator(".gurus-ua").innerText()).includes("이메일 주소가 없음"), "User-Agent 설정 문제 안내 없음");
+  });
+
   await test("투자 대가: 목록(추정 수익률 순) · 상세(변화) · 대가들이 산 종목 · 따라 사기 검증", {}, async (page, api) => {
     await page.goto(`${BASE}/gurus`);
     const list = page.getByTestId("guru-list");

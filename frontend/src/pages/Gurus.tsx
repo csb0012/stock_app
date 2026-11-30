@@ -183,6 +183,12 @@ export default function Gurus() {
           </p>
         </div>
       )}
+      {d && d.gurus.length > 0 && (st?.message || "").startsWith("실패") && (
+        <p className="gurus-fail" style={{ fontSize: 12, color: "var(--red)", marginBottom: 8 }}>최근 다시 받기 {st.message} (아래는 예전에 받은 결과)</p>
+      )}
+      {st?.sec_user_agent?.problem && (
+        <p className="gurus-ua" style={{ fontSize: 12, color: "var(--yellow)", marginBottom: 8 }}>⚠ {st.sec_user_agent.problem}</p>
+      )}
       {d?.errors?.length > 0 && (
         <p style={{ fontSize: 11.5, color: "var(--yellow)", marginBottom: 10 }} title={d.errors.join("\n")}>
           ⚠ 일부 못 받음 {d.errors.length}건: {d.errors[0]}

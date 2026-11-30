@@ -59,7 +59,7 @@ npm run dev
 | `FINNHUB_API_KEY` | 선택 | 미국 종목 애널리스트 의견·실적 요인 (경제 캘린더는 Finnhub 유료라 안 씀) |
 | `DART_API_KEY` | 선택 | 국내 종목 최근 공시 요인 (opendart.fss.or.kr) |
 | `FRED_API_KEY` | 선택 | 거시환경 요인 (VIX·하이일드 스프레드·금리) + 경제 캘린더 일정·발표값 |
-| `SEC_USER_AGENT` | 선택 | 투자 대가(SEC 13F) 요청의 User-Agent — SEC 는 '이름 연락처' 를 요구 (비우면 앱 이름 + 예시 주소). 키는 필요 없음 |
+| `SEC_USER_AGENT` | 선택 | 투자 대가(SEC 13F) 요청의 User-Agent — SEC 는 '이름 이메일' 을 요구 (영문, 예: `Hong GilDong hong@naver.com`. 비우면 앱 이름 + 예시 주소 — 403 이면 넣기). 키는 필요 없음 |
 | `SMTP_HOST`·`SMTP_PORT`·`SMTP_USER`·`SMTP_PASSWORD`·`SMTP_FROM` | 선택 | 회원가입·비밀번호 찾기·이메일 변경 인증 코드 메일 (네이버 smtp.naver.com 465). 없으면 그 기능만 503 |
 | `SMS_API_KEY`·`SMS_API_SECRET`·`SMS_FROM`·`SMS_DAILY_LIMIT` | 선택 | 휴대폰 문자 인증 (솔라피 solapi.com, SMS_FROM = 등록한 발신번호, 하루 기본 50건). 없으면 휴대폰 인증만 503 |
 | `SIGNUP_OPEN` | — | 기본 true. false 면 가입 자체를 막음 (초대 코드가 있어도) |
