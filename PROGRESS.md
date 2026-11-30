@@ -1178,7 +1178,7 @@ pull 후 패키지 목록이 바뀌었을 때:
   과거 시뮬레이션은 실제 Yahoo 데이터로 실제 엔진(`pe.prepare`·`pe.simulate`) 실행. AI 모의투자·KIS 판단 반영: 함(같은 `paper_engine` 규칙 — 옵션으로, 기본 꺼짐).
   **실서버 미검증**: 실제 KIS 모의투자 계좌에서 손절 보류·익절 보류·물타기 주문 (가짜 KIS 로만 확인)
 
-### 2026-11-30 — 투자 대가 'SEC HTTP 403' (13F 하나도 못 받음) 대응
+### 2026-11-30 — 투자 대가 'SEC HTTP 403' (13F 하나도 못 받음) 대응 (commit `dc7ef08`)
 - 사용자 보고: `실패: SEC 13F 를 하나도 못 받음 — 워런 버핏: SEC HTTP 403 (CIK0001067983.json) / 모니시 파브라이: SEC HTTP 403`.
   이 환경에선 같은 주소·같은 기본 User-Agent 가 200 → 사용자 PC·서버 쪽에서 SEC 가 막은 것 (SEC 는 '이름 이메일' 없는 User-Agent·초당 10회 초과·일부 IP 를 403 으로 막음)
 - `gurus._sec_get`: 403·429 면 `SecBlocked` + **SEC 응답 본문으로 원인 구분** (`sec_block_reason`: Undeclared Automated Tool = User-Agent 거부 → `SEC_USER_AGENT` 넣으라고 /
