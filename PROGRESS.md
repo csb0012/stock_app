@@ -1192,7 +1192,7 @@ pull 후 패키지 목록이 바뀌었을 때:
   실제 SEC 로 버크셔 13F 목록 받기 확인(200, 8분기). AI 모의투자·KIS 판단 반영: 안 함 (수집 오류 처리만 — 판단 규칙은 그대로).
   **실서버 미검증**: 사용자 PC·서버에서 실제 403 이 난 원인(User-Agent / IP) — pull 후 '투자 대가' 화면의 실패 문구로 확인
 
-### 2026-11-30 — SEC_USER_AGENT 이메일만 적은 경우
+### 2026-11-30 — SEC_USER_AGENT 이메일만 적은 경우 (commit `04ba723`)
 - 사용자가 `SEC_USER_AGENT=이메일` 만 넣음 → `_ua()` 가 띄어쓰기 없는 값(이메일만)이면 앞에 `StockApp/1.0 personal-research` 를 붙여 '이름 이메일' 형식으로
 - ⚠ 이 환경에서 실제 SEC 비교: 기본값(`… contact@example.com`) = 200, `StockApp/1.0 personal-research <네이버 주소>` = **403 (Undeclared Automated Tool)** (같은 IP·같은 시각).
   SEC 가 User-Agent 내용으로 거르는 기준은 공개돼 있지 않아 원인 확정 못 함 → 사용자에게 먼저 값을 비워(기본값) 다시 받아 보라고 안내. 막힌 걸 피하려고 다른 값으로 자동 재시도는 안 함
