@@ -51,6 +51,8 @@ function makeApi(overrides = {}) {
     "GET /api/value/KR/undervalued_growth": SF.VALUE_KR,
     "GET /api/value/US/undervalued_growth": SF.VALUE_US,
     "GET /api/flows/overview": SF.FLOWS,
+    "GET /api/flows/stock/005930": SF.FLOW_STOCK,
+    "GET /api/flows/stock/000660": SF.FLOW_STOCK_QTY,
     "GET /api/paper/config": PF.PAPER_CONFIG,
     "GET /api/paper/accounts": PF.PAPER_ACCOUNTS,
     "GET /api/paper/accounts/1": PF.PAPER_ACCOUNT,
@@ -355,10 +357,22 @@ async function run() {
     await page.getByText("Yahoo 스크리너 실패: 테스트").waitFor();
   });
 
-  await test("수급 동향: 개미 동향 막대 · 쌍끌이/개미 순매수 목록", {}, async (page) => {
+  await test("수급 동향: 내 종목 수급(관심종목 첫째) · 목록 누르면 그 종목 · 시장 합계는 접힌 참고 · 쌍끌이/개미 목록", {}, async (page, api) => {
     await page.goto(`${BASE}/flows`);
+    const fs = page.getByTestId("flow-stock");
+    await fs.getByText("쌍끌이 2일 연속").waitFor();
+    const ft = await fs.innerText();
+    for (const s of ["삼성전자", "005930", "관심", "최근 3일 외국인", "+1,030억", "3일 중 쌍끌이 2일", "초록 점 = 쌍끌이 날"]) expect(ft.includes(s), `종목 수급에 '${s}' 없음: ${ft}`);
+    await page.getByTestId("flow-table").getByText("SK하이닉스").waitFor({ state: "detached" }).catch(() => {});
+    await page.getByRole("button", { name: /외국인 순매수/ }).click();
+    await page.getByTestId("flow-table").getByText("SK하이닉스").click();   // 목록 종목 → 위 차트가 그 종목
+    await fs.getByText("수량(주)으로 표시").waitFor();
+    expect((await fs.innerText()).includes("+1만주"), `수량 표시: ${await fs.innerText()}`);
+    expect(api.calls.some((c) => c.key === "GET /api/flows/stock/000660"), "종목 수급 요청 없음");
+    await page.getByRole("button", { name: /쌍끌이/ }).first().click();
     const d = page.getByTestId("flow-daily");
-    await d.waitFor();
+    expect(!(await d.evaluate((el) => el.open)), "시장 합계가 처음부터 펼쳐져 있음");
+    await d.locator("summary").click();
     const dt = await d.innerText();
     for (const s of ["최근 5일 개인", "외국인", "쌍끌이 104종목"]) expect(dt.includes(s), `개미 동향에 '${s}' 없음`);
     const rc = await page.getByTestId("flow-retail").innerText();
@@ -369,6 +383,17 @@ async function run() {
     await page.getByRole("button", { name: /개미 순매수/ }).click();
     expect((await page.getByTestId("flow-table").innerText()).includes("개인만 순매수"), "개미 순매수 목록이 안 바뀜");
   });
+
+  for (const width of [1490, 1100, 390]) {
+    await test(`AI 추천 카드: '관심' 버튼이 세로로 쪼개지지 않음 (폭 ${width})`, { width, api: makeApi({
+      "GET /api/stocks/recommendations/shortterm": { ...F.RECS, items: F.RECS.items.map((x, i) => ({ ...x, name: i === 0 ? "아주아주긴이름의종목주식회사" : x.name, signals: i === 0 ? SF.SIGNALS_KR : SF.SIGNALS_US })) } }) }, async (page) => {
+      await page.goto(`${BASE}/recommendations`);
+      const btn = page.getByTestId("rec-watch").first();
+      await btn.waitFor();
+      const h = (await btn.boundingBox()).height;
+      expect(h < 30, `관심 버튼 높이 ${h}px — 글자가 줄바꿈됨`);
+    });
+  }
 
   await test("AI 추천·종목 상세: 투자 대가·가치·쌍끌이 신호 배지", { api: makeApi({
     "GET /api/stocks/recommendations/shortterm": { ...F.RECS, items: F.RECS.items.map((x, i) => ({ ...x, signals: i === 0 ? SF.SIGNALS_KR : SF.SIGNALS_US })) },

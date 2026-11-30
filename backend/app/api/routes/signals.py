@@ -107,6 +107,29 @@ async def flow_overview(limit: int = Query(50, ge=1, le=200), current_user: User
     return await asyncio.get_event_loop().run_in_executor(None, signals.flow_overview, limit)
 
 
+@router.get("/flows/stock/{symbol}")
+async def flow_stock(symbol: str, current_user: User = Depends(get_current_user)):
+    """국내 종목 1개의 날짜별 외국인·기관·개인 순매수 (내가 살 종목의 수급) — 아직 안 쌓인 종목은 KIS 에서 바로 받음"""
+    from app.services import stock_master
+    sym = symbol.strip().upper()
+    info = stock_master.get("KR", sym)
+    if not info:
+        raise HTTPException(status_code=404, detail=f"국내 종목이 아님: {symbol}")
+    fetched = False
+    if not flows.series(sym):
+        try:
+            await flows.collect_one(sym)
+            fetched = True
+        except Exception as e:
+            raise HTTPException(status_code=502, detail=f"KIS 수급 조회 실패: {str(e)[:200]}")
+    closes = (await asyncio.get_event_loop().run_in_executor(None, signals.kr_closes)).get(sym) or {}
+    daily = flows.stock_daily(sym, closes)
+    last_px = next((d["close"] for d in reversed(daily) if d["close"]), None)
+    sig = flows.stock_signal(flows.series(sym), last_px) if daily else None
+    return {"symbol": sym, "name": info.get("name", sym), "daily": daily, "signal": sig, "fetched": fetched,
+            "priced": sum(1 for d in daily if d["close"]) == len(daily) and bool(daily)}
+
+
 @router.get("/signals/status")
 async def signal_status(current_user: User = Depends(get_current_user)):
     return {**signals.status(), "flows": flows.status()}

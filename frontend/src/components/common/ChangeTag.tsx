@@ -10,7 +10,7 @@ export default function ChangeTag({ value, suffix = "%", prefix = "" }: Props) {
   const cls = isUp ? "badge-up" : isDown ? "badge-down" : "badge-neutral";
   const sign = isUp ? "+" : "";
   return (
-    <span className={`badge ${cls}`}>
+    <span className={`badge ${cls}`} style={{ whiteSpace: "nowrap" }}>
       {prefix}{sign}{value.toFixed(2)}{suffix}
     </span>
   );

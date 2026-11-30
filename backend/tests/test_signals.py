@@ -543,3 +543,50 @@ def test_background_fill_does_not_retry_storm(monkeypatch):
     run(signals.tick())
     run(signals.tick())
     assert calls["kis"] == 1                                     # 수급 전 종목 수집도 하루 한 번
+
+
+def test_flow_stock_daily_and_route(api_client, monkeypatch):
+    """종목 1개 수급 (내가 살 종목): 날짜별 수량·금액·쌍끌이 / 없으면 KIS 에서 바로 받음 / KIS 실패 502 / 국내 종목 아니면 404"""
+    from app.services import stock_master
+    from app.services.kis_api import kis_client
+    client, _, _ = api_client
+    s = flow_series([(10, 5, -15), (-3, 2, 1), (4, 4, -8)])
+    monkeypatch.setattr(flows, "_mem", {"005930": s})
+    d0, d1, d2 = sorted(s)
+    rows = flows.stock_daily("005930", {d0: 100.0, d2: 200.0})
+    assert [r["double"] for r in rows] == [True, False, True]
+    assert rows[0]["frgn"] == 1000 and rows[0]["prsn"] == -1500 and rows[1]["frgn"] is None and rows[1]["frgn_qty"] == -3
+    assert flows.stock_daily("없음") == []
+    assert len(flows.stock_daily("005930", days=2)) == 2
+
+    names = {"005930": {"name": "삼성전자"}, "000660": {"name": "SK하이닉스"}}
+    monkeypatch.setattr(stock_master, "get", lambda m, sym: names.get(sym) if m == "KR" else None)
+    monkeypatch.setattr(signals, "kr_closes", lambda: {"005930": {d0: 100.0, d1: 150.0, d2: 200.0}})
+    r = client.get("/api/flows/stock/005930").json()
+    assert r["name"] == "삼성전자" and len(r["daily"]) == 3 and r["priced"] and not r["fetched"]
+    assert r["signal"]["streak"] == 1 and r["daily"][2]["orgn"] == 800
+    assert client.get("/api/flows/stock/AAPL").status_code == 404
+
+    calls = []
+
+    async def fake_investor(sym):
+        calls.append(sym)
+        return [{"date": d2, "frgn_qty": 7, "orgn_qty": 1, "prsn_qty": -8}]
+    monkeypatch.setattr(kis_client, "get_kr_investor", fake_investor)
+    monkeypatch.setattr(flows, "_store", _fake_store)
+    r = client.get("/api/flows/stock/000660").json()               # 아직 안 쌓인 종목 → KIS 에서 바로
+    assert calls == ["000660"] and r["fetched"] and r["daily"][0]["frgn_qty"] == 7 and r["priced"] is False
+
+    async def boom(sym):
+        raise RuntimeError("KIS 막힘")
+    monkeypatch.setattr(kis_client, "get_kr_investor", boom)
+    names["035420"] = {"name": "NAVER"}
+    e = client.get("/api/flows/stock/035420")
+    assert e.status_code == 502 and "KIS 막힘" in e.json()["detail"]
+
+
+async def _fake_store(batch):
+    for sym, rows in batch.items():
+        for r in rows:
+            flows._mem.setdefault(sym, {})[r["date"]] = {k: r[k] for k in flows.KEYS}
+    return 1

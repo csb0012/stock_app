@@ -51,7 +51,9 @@ function WatchButton({ item, inList }: { item: any; inList: boolean }) {
       title={m.error ? errMsg(m.error) : done ? "관심종목에 있음" : "관심종목 추가"}
       disabled={done || m.isPending}
       onClick={() => m.mutate()}
+      data-testid="rec-watch"
       style={{ display: "flex", alignItems: "center", gap: 3, padding: "3px 8px", borderRadius: 6, border: "none", cursor: done ? "default" : "pointer",
+        whiteSpace: "nowrap", flexShrink: 0,   // 좁은 카드에서 '관/심' 으로 세로로 쪼개지던 것
         background: m.error ? "color-mix(in srgb, var(--red) 10%, transparent)" : done ? "color-mix(in srgb, var(--green) 10%, transparent)" : "color-mix(in srgb, var(--accent) 10%, transparent)",
         color: m.error ? "var(--red)" : done ? "var(--green)" : "var(--accent)", fontSize: 11 }}
     >
@@ -72,9 +74,9 @@ function StockCard({ item, type, inWatchlist, downView = false, horizon, horizon
   return (
     <div className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       {/* Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-        <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 2 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 2, flexWrap: "wrap" }}>
             <span style={{ fontWeight: 700, fontSize: 15 }}>{item.name || item.symbol}</span>
             <span className="badge badge-neutral">{item.symbol}</span>
             <span className="badge badge-neutral">{isKR ? "국내" : "미국"}</span>
@@ -92,7 +94,7 @@ function StockCard({ item, type, inWatchlist, downView = false, horizon, horizon
           )}
           {item.signals && <div style={{ marginTop: 5 }}><SignalBadges s={item.signals} compact /></div>}
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
           <WatchButton item={item} inList={inWatchlist} />
           {item.change_rate !== undefined && <ChangeTag value={ext ? ext.change_rate : item.change_rate} />}
         </div>

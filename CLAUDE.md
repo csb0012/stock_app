@@ -289,7 +289,7 @@ api/routes/
                    GET /quant (?limit, 퀀트 점수 상위·요인 비중·검증 — 전 종목 점수표는 응답에 안 실음)
   signals.py     — 투자 대가: GET /gurus (목록·따라 사기 검증·수집 상태) · /gurus/stocks?sort=holders|buyers|sellers · /gurus/{key} (보유 전체·변화, 없으면 404) · POST /gurus/refresh.
                    가치주 찾기: GET /value/screens · /value/{KR|US}/{조건} (국내 재무 없으면 items [] + message, 미국 Yahoo 실패 502).
-                   수급: GET /flows/overview (lists·daily(개미 동향)·status). GET /signals/status
+                   수급: GET /flows/overview (lists·daily(시장 합계)·status) · GET /flows/stock/{종목} (종목 1개 날짜별 수량·금액·쌍끌이 — 안 쌓인 종목은 KIS 에서 바로(collect_one), 실패 502, 국내 아니면 404). GET /signals/status
   predictions.py — /review (채점 후 적중률·기록·method_accuracy·factor_weights(지표 비중 조정)·model 상태, kind=all|live|backtest, outcome, limit), POST /backtest (?force), /backtest/status
   papertrade.py  — /paper/config (기본값·설정 범위·자동 운영 상태), /paper/simulations (POST 시작 {market, capital, months, params} — 범위 밖 422·계산 중 409 / GET 목록 / GET·DELETE /{id}),
                    POST /paper/simulations/{id}/cancel (계산 중이 아니면 409),
@@ -331,7 +331,8 @@ pages/             — Dashboard, Recommendations, Screener(종목탐색 = 검�
                      Predictions(예측 검증), Calendar,
                      Gurus(/gurus 투자 대가: 목록(추정 수익률 순)·대가 상세(비중·변화·전량 매도)·대가들이 산 종목·따라 사기 검증),
                      ValueScreens(/value 가치주 찾기: 국내/미국 · 토스식 조건 목록 → 표, 시장·조건은 localStorage value-market/value-screen),
-                     Flows(/flows 수급 동향: 개미 동향 날짜별 막대 + 쌍끌이·외국인·기관·개미 순매수/순매도·동반 순매도 목록),
+                     Flows(/flows 수급 동향: 맨 위 '종목 수급' = 고른 종목 1개의 날짜별 막대(내 투자·관심 국내 종목 칩·검색·목록 행 클릭, localStorage flow-stock, 쌍끌이 날 초록 점 — 사용자 요청 2026-11-30: 사는 건 한 종목이라)
+                       + 쌍끌이·외국인·기관·개미 순매수/순매도·동반 순매도 목록 + 시장 전체 합계는 접힌 '참고'),
                      Login(회원가입·비밀번호 찾기 링크, 아이디·이메일·휴대폰 번호), Signup·ForgotPassword(이메일/휴대폰 탭 → 코드),
                      MyPage(관리자면 관리자 페이지 링크·프로필 카드·닉네임·본인인증(이메일/휴대폰)·비밀번호·2단계 인증·로그인 기기/최근 활동·모든 기기 로그아웃·CSV 내려받기·탈퇴)
                      (챗봇은 페이지가 아니라 모든 화면 오른쪽 아래 ChatWidget)

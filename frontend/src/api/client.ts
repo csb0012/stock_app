@@ -190,6 +190,7 @@ export const valueApi = {
 };
 export const flowApi = {
   overview: () => api.get("/flows/overview"),
+  stock: (symbol: string) => api.get(`/flows/stock/${encodeURIComponent(symbol)}`),
 };
 
 // 예측 검증

@@ -113,3 +113,17 @@ export const SIGNALS_US = {
   value: null, flow: null,
   score_parts: [{ key: "guru", label: "투자 대가", points: 0, note: "검증 미달 — 점수엔 안 넣고 참고만" }], bonus: 0,
 };
+
+// 종목 1개 수급 (GET /api/flows/stock/{종목}) — backend flows.stock_daily 와 같은 필드
+const fsd = (date, f, o, p, close) => ({ date, frgn_qty: f, orgn_qty: o, prsn_qty: p, close,
+  frgn: close ? f * close : null, orgn: close ? o * close : null, prsn: close ? p * close : null, double: f > 0 && o > 0 });
+export const FLOW_STOCK = {
+  symbol: "005930", name: "삼성전자", fetched: false, priced: true,
+  daily: [fsd("2026-11-21", -200000, 50000, 150000, 170000), fsd("2026-11-24", 300000, 100000, -400000, 171000), fsd("2026-11-25", 500000, 200000, -700000, 171300)],
+  signal: { date: "2026-11-25", streak: 2, sell_streak: 0, label: "쌍끌이 2일 연속", frgn5: 600000, orgn5: 350000, prsn5: -950000 },
+};
+export const FLOW_STOCK_QTY = {
+  symbol: "000660", name: "SK하이닉스", fetched: true, priced: false,
+  daily: [fsd("2026-11-25", 12000, -3000, -9000, null)],
+  signal: { date: "2026-11-25", streak: 0, sell_streak: 0, label: null },
+};

@@ -87,6 +87,27 @@ def series(symbol: str) -> dict:
     return _mem.get(symbol, {})
 
 
+async def collect_one(symbol: str) -> bool:
+    """종목 1개만 바로 받기 (화면에서 고른 종목이 아직 수집 대상이 아닐 때). 전 종목 수집 중이어도 됨. KIS 실패는 그대로 올림"""
+    from app.services.kis_api import kis_client
+    rows = await kis_client.get_kr_investor(symbol)
+    await _store({symbol: rows})
+    return bool(rows)
+
+
+def stock_daily(symbol: str, closes: dict | None = None, days: int = 30) -> list:
+    """종목 1개 날짜별 외국인·기관·개인 순매수 (수량 + 그날 종가로 어림한 금액 — 종가 모르면 금액 None) · 쌍끌이 여부"""
+    s, closes = _mem.get(symbol) or {}, closes or {}
+    out = []
+    for d in sorted(s)[-days:]:
+        v, px = s[d], closes.get(d)
+        q = {k: int(v.get(k) or 0) for k in KEYS}
+        out.append({"date": d, **q, "close": px,
+                    **{k.replace("_qty", ""): (round(q[k] * px) if px else None) for k in KEYS},
+                    "double": q["frgn_qty"] > 0 and q["orgn_qty"] > 0})
+    return out
+
+
 def summary(symbol: str, days: int = 5) -> dict | None:
     """화면용: 최근 N거래일 외국인·기관·개인 순매수 합계(주)"""
     s = _mem.get(symbol)
