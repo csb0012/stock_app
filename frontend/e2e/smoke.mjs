@@ -879,6 +879,29 @@ async function run() {
     expect(b.limits.max_orders_day === 5 && b.params.stop_pct === 7 && b.totp_code === "998877", `설정 요청: ${JSON.stringify(b)}`);
   });
 
+  await test("KIS 모의투자: AI 자동 매매 켜짐 표시 · 끄기 체크(2단계 저장) · KIS 키 사용 기록", { api: adminApi({
+    "GET /api/kis/status": { ...KF.KIS_STATUS, limits: { ...KF.KIS_STATUS.limits, auto_trade: 1 },
+      key_log: [{ at: "2026-11-30T08:55:02", kind: "웹소켓 접속키", server: "실서버", why: "서버 시작 — 저장된 접속키 없음·만료" },
+                { at: "2026-11-30T08:20:01", kind: "접근토큰", server: "모의투자", why: "23시간 지나 만료" }] },
+    "PUT /api/kis/config": { limits: KF.KIS_STATUS.limits, params: KF.KIS_STATUS.params, message: "설정을 저장했습니다" } }) }, async (page, api) => {
+    await page.goto(`${BASE}/kis`);
+    const st = await page.getByTestId("kis-status").innerText();
+    expect(st.includes("AI 자동 매매 (승인 없이 주문)") && st.includes("AI 자동 매매 켜짐"), `자동 매매 상태: ${st}`);
+    expect((await page.getByTestId("kis-rules").innerText()).includes("AI 자동 매도 (승인 없이)"), "규칙 안내가 자동 매매가 아님");
+    const kl = await page.getByTestId("kis-keylog").innerText();
+    for (const t of ["2026-11-30 08:55:02", "웹소켓 접속키", "실서버", "접근토큰", "모의투자", "23시간 지나 만료", "여기 없는 시각에 KIS 발급 알림"]) expect(kl.includes(t), `키 사용 기록에 '${t}' 없음`);
+    const cfg = page.getByTestId("kis-config");
+    const box = cfg.getByTestId("kis-opt-auto_trade");
+    expect(await box.isChecked(), "자동 매매 체크가 꺼져 보임");
+    expect(await cfg.getByLabel(/AI 자동 매매 \(1/).count() === 0, "자동 매매가 숫자 칸으로도 보임");
+    await box.uncheck();
+    await cfg.getByLabel("설정 2단계 코드").fill("998877");
+    await cfg.getByRole("button", { name: "저장" }).click();
+    await page.getByText("설정을 저장했습니다").waitFor();
+    const b = JSON.parse(api.calls.find((c) => c.key === "PUT /api/kis/config").body);
+    expect(b.limits.auto_trade === 0, `설정 요청: ${JSON.stringify(b.limits)}`);
+  });
+
   await test("KIS 모의투자: AI 매도 판단 켜기·물타기(2단계 저장) · 켜져 있으면 규칙 안내·보유 종목 'AI 강세'·강제 손절선", { api: adminApi({
     "PUT /api/kis/config": { limits: KF.KIS_STATUS.limits, params: KF.KIS_STATUS.params, message: "설정을 저장했습니다" } }) }, async (page, api) => {
     await page.goto(`${BASE}/kis`);

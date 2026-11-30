@@ -22,6 +22,36 @@ KIS_MOCK_BASE = "https://openapivts.koreainvestment.com:29443"
 
 # 발급받은 토큰 저장 파일 (git 제외)
 _TOKEN_FILE = Path(__file__).resolve().parents[2] / ".kis_token.json"
+# 이 앱이 KIS 에서 토큰·접속키를 받은 기록 (git 제외) — KIS 가 보내는 '토큰 발급' 알림과 비교용.
+# 여기 없는 시각에 발급 알림이 오면 다른 곳에서 내 앱키를 쓰는 것 → KIS 에서 앱키 재발급
+_ISSUE_LOG = Path(__file__).resolve().parents[2] / ".kis_issue_log.json"
+ISSUE_KEEP = 50
+
+
+def server_label(base_url: str) -> str:
+    return "모의투자" if "openapivts" in (base_url or "") else "실서버"
+
+
+def record_issue(kind: str, base_url: str, why: str = "", path: Path | None = None):
+    """토큰·접속키를 새로 받은 기록 (시각·종류·서버·이유) — 키·토큰 값은 안 적음. 실패해도 앱은 계속"""
+    path = path or _ISSUE_LOG
+    try:
+        try:
+            items = json.loads(path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, ValueError):
+            items = []
+        items.append({"at": datetime.now().isoformat(timespec="seconds"), "kind": kind, "server": server_label(base_url), "why": why})
+        path.write_text(json.dumps(items[-ISSUE_KEEP:], ensure_ascii=False), encoding="utf-8")
+    except OSError as e:
+        print(f"[kis] 발급 기록 저장 실패: {e}")
+
+
+def issue_history(path: Path | None = None) -> list:
+    """최근 발급 기록 (최신 먼저)"""
+    try:
+        return list(reversed(json.loads((path or _ISSUE_LOG).read_text(encoding="utf-8"))))
+    except (FileNotFoundError, ValueError, OSError):
+        return []
 
 
 # 백그라운드 작업(자동 예측 기록·추천 미리 계산·백테스트·수급 수집) 표시.
@@ -140,6 +170,8 @@ class KISClient:
                 self._load_saved_token()
             if self._access_token and self._token_expires and datetime.now() < self._token_expires:
                 return self._access_token
+            why = getattr(self, "_reissue_why", None) or ("23시간 지나 만료" if self._token_expires else "서버 시작 — 저장된 토큰 없음·만료")
+            self._reissue_why = None
             try:
                 resp = await self._client().post(
                     f"{self.base_url}/oauth2/tokenP",
@@ -162,6 +194,7 @@ class KISClient:
                 )
             self._access_token = data["access_token"]
             self._token_expires = datetime.now() + timedelta(hours=23)
+            record_issue("접근토큰", self.base_url, why)
             self._token_file.write_text(json.dumps({
                 "key": self._token_key(), "token": self._access_token,
                 "expires": self._token_expires.isoformat(),
@@ -252,6 +285,7 @@ class KISClient:
                 self._access_token = None
                 self._token_expires = None
                 self._token_file.unlink(missing_ok=True)
+                self._reissue_why = f"KIS 가 토큰 무효 응답 ({data.get('msg_cd')})"
                 headers["authorization"] = f"Bearer {await self._get_token()}"
                 continue
             if resp.status_code != 200 or data.get("rt_cd") != "0":

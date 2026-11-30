@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 @pytest.fixture(autouse=True)
-def _no_external_security_calls(monkeypatch):
+def _no_external_security_calls(monkeypatch, tmp_path):
     """유출 비밀번호 확인(HIBP)·새 IP 로그인 알림 메일은 테스트에서 끔 — 그 기능 테스트는 직접 켜고 가짜로 바꿈.
     초대 코드 가입(INVITE_ONLY)·2단계 필수(REQUIRE_TOTP)도 기존 가입·계정 테스트를 위해 끄고, test_invite_totp.py 가 켜서 검사"""
     from app.core.config import settings
@@ -45,6 +45,10 @@ def _no_external_security_calls(monkeypatch):
         raise RuntimeError("테스트: Yahoo 스크리너에 접속하지 않음")
     monkeypatch.setattr(fundamentals, "us_screen_sync", _no_yahoo_screen)
     monkeypatch.setattr(signals, "_us_value_cache", {"at": 0.0, "rows": None, "error": None})
+    # KIS 발급 기록·웹소켓 접속키 파일은 진짜 backend/ 파일 대신 임시 폴더 (테스트가 기록을 남기지 않게)
+    from app.services import kis_api, kis_ws
+    monkeypatch.setattr(kis_api, "_ISSUE_LOG", tmp_path / "issue_log.json")
+    monkeypatch.setattr(kis_ws, "KEY_FILE", tmp_path / "ws_key.json")
     from app.api.routes import auth   # 로그인 실패·잠금 기록은 모듈에 남으므로 테스트마다 비움
     for d in (auth._fails, auth._locked, auth._acct_fails, auth._acct_locked):
         d.clear()

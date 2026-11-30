@@ -21,6 +21,8 @@ Thumbs.db
 backend/app/data/master_cache.json
 backend/.kis_token.json
 backend/.kis_mock_token.json
+backend/.kis_ws_key.json
+backend/.kis_issue_log.json
 backend/.secret_key
 *.log
 backend/app/data/dart_corp.json

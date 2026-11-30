@@ -151,3 +151,56 @@ def test_analyze_items_keeps_symbols_with_live_price(monkeypatch, clean):
     monkeypatch.setattr(quote, "analyze_kr_many", kr_many)
     out = run(quote.analyze_items([{"market": "KR", "symbol": "005930"}, {"market": "KR", "symbol": "000660"}]))
     assert asked == ["005930", "000660"] and set(out) == {("KR", "005930"), ("KR", "000660")}
+
+
+# ---------------- 접속키 재사용 · KIS 키 사용 기록 (2026-11-30) ----------------
+
+class _Resp:
+    def __init__(self, data):
+        self.status_code, self._d, self.content, self.text = 200, data, b"1", "ok"
+
+    def json(self):
+        return self._d
+
+
+def test_approval_key_saved_and_reused_after_restart(monkeypatch):
+    from app.services import kis_api
+    calls = []
+
+    class FakeHttp:
+        async def post(self, url, json=None):
+            calls.append(url)
+            return _Resp({"approval_key": f"key-{len(calls)}"})
+    monkeypatch.setattr(kis_api.kis_client, "_client", lambda: FakeHttp())
+    monkeypatch.setattr(kis_ws, "_approval", {"key": None, "at": 0.0})
+    assert run(kis_ws.approval_key()) == "key-1"
+    assert kis_ws.KEY_FILE.exists() and "key-1" in kis_ws.KEY_FILE.read_text()
+    monkeypatch.setattr(kis_ws, "_approval", {"key": None, "at": 0.0})   # 서버 다시 켬 (메모리 비움)
+    assert run(kis_ws.approval_key()) == "key-1" and len(calls) == 1      # 새로 안 받음
+    hist = kis_api.issue_history()
+    assert len(hist) == 1 and hist[0]["kind"] == "웹소켓 접속키" and "key-1" not in str(hist)   # 값은 기록 안 함
+    t0 = kis_ws._now()
+    monkeypatch.setattr(kis_ws, "_now", lambda: t0 + kis_ws.KEY_TTL + 5)   # 20시간 지남 → 새로
+    monkeypatch.setattr(kis_ws, "_approval", {"key": None, "at": 0.0})
+    assert run(kis_ws.approval_key()) == "key-2" and len(kis_api.issue_history()) == 2
+
+
+def test_token_issue_recorded_without_secret(monkeypatch, tmp_path):
+    from app.services import kis_api
+    c = kis_api.KISClient(app_key="appkey123", app_secret="secret456", base_url=kis_api.KIS_MOCK_BASE, token_file=tmp_path / "t.json")
+
+    class FakeHttp:
+        is_closed = False
+
+        async def post(self, url, json=None):
+            return _Resp({"access_token": "TOKEN-VALUE"})
+    monkeypatch.setattr(c, "_client", lambda: FakeHttp())
+    assert run(c._get_token()) == "TOKEN-VALUE"
+    assert run(c._get_token()) == "TOKEN-VALUE"                           # 캐시 — 한 번만 발급
+    h = kis_api.issue_history()
+    assert len(h) == 1 and h[0]["kind"] == "접근토큰" and h[0]["server"] == "모의투자" and "서버 시작" in h[0]["why"]
+    text = kis_api._ISSUE_LOG.read_text()
+    assert "TOKEN-VALUE" not in text and "secret456" not in text and "appkey123" not in text
+    for i in range(kis_api.ISSUE_KEEP + 5):
+        kis_api.record_issue("접근토큰", kis_api.KIS_REAL_BASE)
+    assert len(kis_api.issue_history()) == kis_api.ISSUE_KEEP and kis_api.issue_history()[0]["server"] == "실서버"

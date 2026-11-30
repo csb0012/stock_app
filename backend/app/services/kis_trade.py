@@ -117,6 +117,8 @@ LIMITS = {
     "index_drop_pct": (2.0, 0.5, 10.0),
     "limit_slip_pct": (0.3, 0.0, 2.0),
     "intraday_every_min": (5, 0, 60),
+    # AI 자동 매매 (사용자 결정 2026-11-30 — 모의투자는 승인·2단계 코드 없이 AI 판단만으로): 1 = AI 제안을 바로 '승인'으로 → 장중 안전장치를 거쳐 주문
+    "auto_trade": (1, 0, 1),
 }
 # 미국: 금액 항목은 달러 (키 이름은 국내와 같게 두고 뜻만 달러 — 코드 한 벌로)
 LIMITS_US = {**LIMITS, "max_order_krw": (1_500, 50, 100_000), "max_loss_krw": (400, 10, 100_000)}
@@ -125,6 +127,7 @@ LIMIT_LABELS = {
     "max_gap_pct": "제안 뒤 가격 상승 허용 (%)", "fast_drop_pct": "10분 급락 → 매수 취소 (%)",
     "index_drop_pct": "지수 하락 → 매수 보류 (%)", "limit_slip_pct": "매수 지정가 여유 (%)",
     "intraday_every_min": "장중 AI 판단 간격 (분, 0 = 끔)",
+    "auto_trade": "AI 자동 매매 (1 = 승인 없이 주문 · 0 = 내가 승인)",
 }
 STATUS_LABELS = {
     "proposed": "승인 대기", "approved": "승인 — 조건 맞으면 주문", "submitting": "보내는 중", "submitted": "주문 접수",
@@ -248,6 +251,16 @@ def expiry_for(base_date: str) -> float:
 def _limits(row: KisTrade) -> dict:
     """저장된 한도 + 새로 생긴 항목은 기본값 (업데이트 전 DB 에 없는 값)"""
     return clean_limits(json.loads(row.limits or "{}"))
+
+
+def _auto(row: KisTrade) -> bool:
+    """AI 자동 매매 — 켜져 있으면 AI 제안(매수·매도·물타기·목표가 매도)을 사람 승인 없이 바로 '승인'으로 (모의투자 전용 기능)"""
+    return bool(_limits(row).get("auto_trade"))
+
+
+def _new_status(auto: bool) -> dict:
+    """새 제안 주문의 처음 상태 — 자동 매매면 승인 상태 (decided_by 없음 = AI 자동), 아니면 승인 대기"""
+    return {"status": "approved", "decided_at": time.time()} if auto else {"status": "proposed"}
 
 
 def _stops_ok(row: KisTrade) -> bool:
@@ -464,6 +477,7 @@ async def propose(user_id: int | None = None) -> dict:
             old = (await db.execute(update(KisOrder).where(_mine(), KisOrder.status == "proposed")
                                     .values(status="expired", message="새 제안으로 바뀜"))).rowcount
             exp = expiry_for(last)
+            auto = _auto(row)
             made = []
             for o in orders:
                 r = rows.get(o["symbol"]) or {}
@@ -471,7 +485,7 @@ async def propose(user_id: int | None = None) -> dict:
                              symbol=o["symbol"], name=o["name"],
                              qty=int(o["qty"]) if o["side"] == "sell" else None, budget=o.get("budget"),
                              ref_price=r.get("close"), reason=o["reason"], score=o.get("score") or r.get("score"),
-                             status="proposed", expires_at=exp)
+                             expires_at=exp, **_new_status(auto))
                 db.add(k)
                 made.append(k)
             top = [{"symbol": sym, "name": r["name"], "score": r["score"], "prob": r["prob"]}
@@ -487,16 +501,23 @@ async def propose(user_id: int | None = None) -> dict:
             row.last_error = None
             _save(row, s)
             await db.flush()
-            await audit(db, "propose", f"기준일 {last} · 제안 {len(made)}건" + (f" · 예전 제안 {old}건 만료" if old else "")
-                        + (" (손으로 실행)" if user_id else ""), user_id)
+            await audit(db, "propose", f"기준일 {last} · {'자동 주문' if auto else '제안'} {len(made)}건" + (f" · 예전 제안 {old}건 만료" if old else "")
+                        + (" — AI 자동 매매 (승인 없이)" if auto and made else "") + (" (손으로 실행)" if user_id else ""), user_id)
             await db.commit()
-    if made:
+    if made and auto:
+        _alert_admins(f"[StockApp] AI 자동 주문 {len(made)}건 — 장중 조건 맞으면 주문",
+                      "\n".join(f"- {'매수' if k.side == 'buy' else '매도'} {k.name}({k.symbol})"
+                                + (f" {_m(k.budget)}어치" if k.side == "buy" and k.budget else f" {k.qty}주" if k.qty else "") for k in made)
+                      + f"\n\nAI 자동 매매가 켜져 있어 승인 없이 다음 장중에 조건이 맞으면 주문합니다 (모의투자). "
+                        f"멈추려면 'KIS 모의투자 주문' 화면의 긴급 정지 또는 설정에서 자동 매매를 끄세요.",
+                      priority=3, tags=["robot"])
+    elif made:
         _alert_admins(f"[StockApp] AI 주문 제안 {len(made)}건 — 승인 대기",
                       "\n".join(f"- {'매수' if k.side == 'buy' else '매도'} {k.name}({k.symbol})"
                                 + (f" {_m(k.budget)}어치" if k.side == "buy" and k.budget else f" {k.qty}주" if k.qty else "") for k in made)
                       + f"\n\n앱의 'KIS 모의투자 주문' 화면에서 2단계 코드로 승인하세요. 승인하지 않으면 주문하지 않습니다. (다음 거래일 {_hours_txt()[2]}{_tz_note()} 까지)",
                       priority=4, tags=["chart_with_upwards_trend"])
-    return {"proposed": len(made), "base_date": last, "notes": notes}
+    return {"proposed": len(made), "base_date": last, "notes": notes, "auto": auto}
 
 
 # ---------------- 장중 AI 제안 ----------------
@@ -629,6 +650,7 @@ async def propose_intraday(user_id: int | None = None) -> dict:
                 if market_window() != "open":
                     raise TradeError("판단하는 사이 장중 주문 시간이 끝남 — 제안 안 함")
                 s = _state(row)
+                auto = _auto(row)
                 st = _intraday_today(s)
                 again = set((await db.execute(select(KisOrder.symbol).where(_mine(), KisOrder.created_at >= started))).scalars().all())
                 close_today = expiry_for((_local().date() - timedelta(days=1)).isoformat())
@@ -644,7 +666,7 @@ async def propose_intraday(user_id: int | None = None) -> dict:
                     r = out[o["symbol"]]
                     k = KisOrder(market=mk(), created_at=now, base_date=_local().date().isoformat(), source="intraday", side="buy", symbol=o["symbol"],
                                  name=o["name"], budget=o.get("budget"), ref_price=r["close"], score=o.get("score") or r.get("score"),
-                                 reason=f"장중 판단 {hm} — {o['reason']}", status="proposed", expires_at=close_today)
+                                 reason=f"장중 판단 {hm} — {o['reason']}", expires_at=close_today, **_new_status(auto))
                     db.add(k)
                     made.append(k)
                 top = [{"symbol": sym, "name": r["name"], "score": r["score"], "prob": r["prob"]}
@@ -660,15 +682,20 @@ async def propose_intraday(user_id: int | None = None) -> dict:
                 _save(row, s)
                 await db.flush()
                 if made or user_id:
-                    await audit(db, "propose_intraday", f"장중 {hm} · 새 매수 제안 {len(made)}건" + (" (손으로 실행)" if user_id else ""), user_id)
+                    await audit(db, "propose_intraday", f"장중 {hm} · 새 매수 {'자동 주문' if auto else '제안'} {len(made)}건"
+                                + (" — AI 자동 매매 (승인 없이)" if auto and made else "") + (" (손으로 실행)" if user_id else ""), user_id)
                 await db.commit()
-        if made:
+        if made and auto:
+            _push(f"장중 AI 자동 매수 {len(made)}건", "\n".join(f"{k.name}({k.symbol})" + (f" {_m(k.budget)}어치" if k.budget else "")
+                                                         + f" · 지금 {_m(k.ref_price)}" for k in made)
+                  + " — 조건이 맞으면 바로 지정가로 주문합니다", 3, ["robot"])
+        elif made:
             _alert_admins(f"[StockApp] 장중 AI 매수 제안 {len(made)}건 — 승인 대기",
                           "\n".join(f"- 매수 {k.name}({k.symbol})" + (f" {_m(k.budget)}어치" if k.budget else "") + f" · 지금 {_m(k.ref_price)}"
                                     for k in made)
                           + f"\n\n장중 판단(오늘 지금 가격 기준)입니다. 승인하지 않으면 주문하지 않습니다. (오늘 {_hours_txt()[1]}{_tz_note()} 까지)",
                           priority=4, tags=["chart_with_upwards_trend"])
-        res = f"{hm} 새 매수 제안 {len(made)}건" + (f" · 확인 대기 {len(waiting)}" if waiting else "")
+        res = f"{hm} 새 매수 {'자동 주문' if auto else '제안'} {len(made)}건" + (f" · 확인 대기 {len(waiting)}" if waiting else "")
         _g('_intraday').update(last=_local().isoformat(timespec="seconds"), result=res, error=None, notes=notes[:6], waiting=waiting,
                          took=round(_mono() - t0, 1))
         return {"proposed": len(made), "base_date": f"{a['last']} 장중 {hm}", "notes": notes, "intraday": True, "waiting": waiting}
@@ -871,6 +898,7 @@ async def check_exits(prices: dict | None = None) -> int:
         async with AsyncSessionLocal() as db:
             row = await _row(db)
             s, limits, params = _state(row), _limits(row), json.loads(row.params)
+            auto = bool(limits.get("auto_trade"))
             if prices is None:
                 bal = await fetch_balance()
                 await check_loss(db, row, s, bal, limits)
@@ -913,8 +941,8 @@ async def check_exits(prices: dict | None = None) -> int:
                     if any(o.status in ("proposed", "approved") + ACTIVE or (o.source == "exit" and o.created_at >= today0) for o in mine):
                         continue   # 제안 중이거나 오늘 이미 제안함 (거절했으면 오늘은 다시 안 물음)
                     k = KisOrder(market=mk(), created_at=now, base_date=_local().date().isoformat(), source="exit", side="sell", symbol=sym,
-                                 name=name, qty=qty, ref_price=px, status="proposed", expires_at=close_today,
-                                 reason=f"목표가 도달 (장중 {_m(px)} · 목표 {_m(m['target'])}) — 승인하면 매도")
+                                 name=name, qty=qty, ref_price=px, expires_at=close_today, **_new_status(auto),
+                                 reason=f"목표가 도달 (장중 {_m(px)} · 목표 {_m(m['target'])}) — " + ("AI 자동 매도" if auto else "승인하면 매도"))
                     db.add(k)
                     made.append(k)
             for sym, name, kind, memo in notes:
@@ -922,7 +950,7 @@ async def check_exits(prices: dict | None = None) -> int:
             if made or stops:
                 await db.flush()
                 for k in made:
-                    await audit(db, "propose_exit", f"{k.name} {k.reason}", order_id=k.id)
+                    await audit(db, "propose_exit", f"{k.name} {k.reason}" + (" (AI 자동 매매 — 승인 없이)" if auto else ""), order_id=k.id)
                 for k in stops:
                     await audit(db, "auto_stop", f"{k.name} {k.qty}주 {k.reason}", order_id=k.id)
             _save(row, s)
@@ -930,9 +958,11 @@ async def check_exits(prices: dict | None = None) -> int:
     for sym, name, kind, memo in notes:
         _push(f"{'손절 보류' if kind == 'hold' else '익절 보류'} — {name}", f"{name}({sym}): {memo}", 4 if kind == "hold" else 3,
               ["hourglass" if kind == "hold" else "rocket"])
-    if made:
+    if made and not auto:
         _alert_admins(f"[StockApp] 목표가 매도 제안 {len(made)}건",
                       "\n".join(f"- {k.name}: {k.reason}" for k in made) + "\n\n승인해야 매도합니다.", priority=4, tags=["dart"])
+    for k in (made if auto else []):   # 자동 매매: 목표가 매도도 바로 주문 (매도 주문 알림은 submit 이 보냄)
+        await submit(k.id, auto=True)
     for k in stops:
         r = await submit(k.id, auto=True)
         if r.get("status") == "submitted":   # 막힘·실패는 submit 이 따로 알림
@@ -1192,9 +1222,13 @@ async def submit(order_id: int, auto: bool = False) -> dict:
             k.message = f"주문번호 {r['odno']} · {how}" + (f" — {r['msg']}" if r["msg"] else "")
             await audit(db, "submitted", k.message, order_id=k.id)
             await db.commit()
-            if auto and k.side == "buy":
-                _push(f"매수 주문 — {k.name}", f"{k.name}({k.symbol}) {qty}주 {how} (현재가 {_m(px)}) — 승인한 조건이 맞아 주문했습니다", 3,
-                      ["shopping_cart"], order_id=k.id)
+            ai = k.decided_by is None   # 사람이 승인하지 않음 = AI 자동 매매
+            if auto and not stop and (k.side == "buy" or ai):
+                side = "매수" if k.side == "buy" else "매도"
+                _push(f"{'AI 자동 ' if ai else ''}{side} 주문 — {k.name}",
+                      f"{k.name}({k.symbol}) {qty}주 {how} (현재가 {_m(px)}) — "
+                      + ("AI 자동 매매 (승인 없이)" if ai else "승인한 조건이 맞아 주문했습니다"), 3,
+                      ["shopping_cart" if k.side == "buy" else "moneybag"], order_id=k.id)
             return {"status": "submitted", "message": k.message}
 
 
@@ -1423,6 +1457,7 @@ async def overview(with_balance: bool = True) -> dict:
             "watch": {**_g('_watch'), "every": WATCH_EVERY, "index_change": _g('_index')["change"], "index_error": _g('_index')["error"],
                       "buy_after_open": BUY_AFTER_OPEN, "stops_ok": _stops_ok(row), "ws": _ws_status() if mk() == "KR" else None},
             "baseline": s["expected"] is not None, "log": list(reversed(s["log"][-10:])),
+            "key_log": __import__("app.services.kis_api", fromlist=["issue_history"]).issue_history()[:20],
             "balance": None, "balance_error": None, "mismatches": [], "day_loss": None,
         }
         if with_balance and out["configured"]:
@@ -1630,6 +1665,8 @@ async def tick():
     hm, w = _hm(now), market_window(now)
     async with AsyncSessionLocal() as db:
         row = await _row(db)
+        if _auto(row) and not row.halted:
+            await auto_approve_left(db)
         await db.commit()
         halted, last_day, last_err = row.halted, row.last_proposal_day, row.last_error
     if w == "open":
@@ -1654,6 +1691,18 @@ async def tick():
                     row.last_proposal_day = now.date().isoformat()
                     await db.commit()
                 raise
+
+
+async def auto_approve_left(db) -> int:
+    """AI 자동 매매가 켜져 있는데 남아 있는 '승인 대기' 제안 (자동 매매를 켜기 전에 만든 것) → 승인 (기한 안 지난 것만)"""
+    now = time.time()
+    ids = (await db.execute(select(KisOrder.id).where(_mine(), KisOrder.status == "proposed", KisOrder.expires_at > now))).scalars().all()
+    if not ids:
+        return 0
+    await db.execute(update(KisOrder).where(KisOrder.id.in_(ids), KisOrder.status == "proposed").values(status="approved", decided_at=now))
+    for i in ids:
+        await audit(db, "auto_approve", "AI 자동 매매 — 켜기 전 제안을 승인 없이 진행", order_id=i)
+    return len(ids)
 
 
 def _us_off_row(row) -> bool:

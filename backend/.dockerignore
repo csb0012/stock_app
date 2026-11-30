@@ -3,6 +3,8 @@
 .secret_key
 .kis_token.json
 .kis_mock_token.json
+.kis_ws_key.json
+.kis_issue_log.json
 stock_app.db
 app/data/master_cache.json
 .venv

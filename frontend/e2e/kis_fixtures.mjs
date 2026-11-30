@@ -24,6 +24,7 @@ export const ADMIN_EVENTS = { items: [
 const LIMIT_META = {
   max_order_krw: { default: 2000000, min: 100000, max: 100000000, label: "1회 매수 한도 (원)" },
   max_orders_day: { default: 10, min: 1, max: 50, label: "하루 주문 횟수" },
+  auto_trade: { default: 1, min: 0, max: 1, label: "AI 자동 매매 (1 = 승인 없이 주문 · 0 = 내가 승인)" },
   max_loss_krw: { default: 500000, min: 10000, max: 100000000, label: "하루 손실 한도 (원)" },
   max_gap_pct: { default: 3, min: 0.5, max: 15, label: "제안 뒤 가격 상승 허용 (%)" },
   fast_drop_pct: { default: 3, min: 1, max: 15, label: "10분 급락 → 매수 취소 (%)" },
@@ -35,7 +36,7 @@ const LIMIT_META = {
 export const KIS_STATUS = {
   configured: true, server: "모의투자 (가상 자금)", account: "****3456-01", account_source: "KIS_MOCK_ACCOUNT_NO",
   notify: { configured: true, server: "ntfy.sh", token: false, link: "https://mystock.duckdns.org/kis", last: { ok: true, error: null, at: 1795000000 } }, halted: false, halted_reason: null, halted_at: null,
-  limits: { max_order_krw: 2000000, max_orders_day: 10, max_loss_krw: 500000, max_gap_pct: 3, fast_drop_pct: 3, index_drop_pct: 2, limit_slip_pct: 0.3, intraday_every_min: 5 },
+  limits: { max_order_krw: 2000000, max_orders_day: 10, max_loss_krw: 500000, max_gap_pct: 3, fast_drop_pct: 3, index_drop_pct: 2, limit_slip_pct: 0.3, intraday_every_min: 5, auto_trade: 0 },
   limit_meta: LIMIT_META,
   intraday: { every: 5, from: "09:30", to: "15:00", runs: 7, next: "10:05", running: false, last: "2026-11-24T10:00:12+09:00",
     result: "10:00 새 매수 제안 1건 · 확인 대기 1", error: null, notes: [], waiting: ["카카오"], took: 6.2 },

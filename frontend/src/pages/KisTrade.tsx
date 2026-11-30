@@ -36,7 +36,7 @@ const PARAM_TOGGLES: [string, string, string][] = [
   ["avg_down", "물타기", "손절선 아래인데 AI 강세 + 시장이 하락 추세가 아니면 처음 산 금액의 절반만큼 한 번만 더 사자고 제안 (승인해야 삼 · AI 매도 판단이 켜져 있어야 동작)"],
 ];
 const ACTION: Record<string, string> = {
-  propose: "제안", stop_hold: "손절 보류 (AI)", ride: "익절 보류 (AI)", propose_intraday: "장중 제안", propose_intraday_fail: "장중 제안 실패", propose_exit: "목표가 매도 제안", auto_stop: "자동 손절", auto_cancel: "급변 자동 취소", wait: "조건 기다림", propose_fail: "제안 실패", approve: "승인", reject: "거절", submit: "주문 보냄", submitted: "주문 접수",
+  propose: "제안", auto_approve: "자동 매매 승인", stop_hold: "손절 보류 (AI)", ride: "익절 보류 (AI)", propose_intraday: "장중 제안", propose_intraday_fail: "장중 제안 실패", propose_exit: "목표가 매도 제안", auto_stop: "자동 손절", auto_cancel: "급변 자동 취소", wait: "조건 기다림", propose_fail: "제안 실패", approve: "승인", reject: "거절", submit: "주문 보냄", submitted: "주문 접수",
   submit_fail: "KIS 거부·연결 실패", submit_unknown: "응답 못 받음 — 결과 모름", blocked: "안전장치로 막음", filled: "체결", partial: "일부 체결", unfilled: "안 체결", cancelled: "취소됨", cancel: "주문 취소",
   cancel_fail: "취소 실패", fill_unknown: "체결 확인 안 됨", halt: "정지", resume: "다시 시작", baseline: "기준 맞추기", config: "설정 변경",
   expire: "기한 지남", interrupted: "서버 재시작 — 결과 모름", account_ok: "계좌 확인됨",
@@ -76,12 +76,12 @@ function Rules({ s }: { s: any }) {
   const l = s.limits, w = s.watch || {};
   return (
     <div data-testid="kis-rules" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 8, fontSize: 12, lineHeight: 1.6 }}>
-      <div><strong>승인한 매수</strong> — 개장 {w.buy_after_open ?? 5}분 뒤부터, 제안가 +{l.max_gap_pct}% 이하 · 지수 −{l.index_drop_pct}% 이내{MK === "KR" ? " · VI 아님" : " (S&P500·나스닥100 ETF 기준)"}일 때
+      <div><strong>{l.auto_trade ? "AI 매수 (자동 매매)" : "승인한 매수"}</strong> — 개장 {w.buy_after_open ?? 5}분 뒤부터, 제안가 +{l.max_gap_pct}% 이하 · 지수 −{l.index_drop_pct}% 이내{MK === "KR" ? " · VI 아님" : " (S&P500·나스닥100 ETF 기준)"}일 때
         <strong> 지정가</strong>(현재가 +{l.limit_slip_pct}%)로 주문. 안 맞으면 기다림 ({HOURS[MK].stop} 까지{MK === "US" ? ", 뉴욕 시각" : ""})</div>
       <div><strong>급변 → 매수 자동 취소</strong> — 제안가보다 −{(l.max_gap_pct * 2).toFixed(1).replace(/\.0$/, "")}% 넘게 하락 · 10분 안에 −{l.fast_drop_pct}% 넘게 급락.
         승인 대기·조건 대기·접수된 매수 모두 (승인 없이)</div>
       <div><strong>손절가 도달 → 자동 매도</strong> — 승인 없이 바로 {MK === "US" ? "현재가 −1% 지정가로 매도 (모의투자 해외는 시장가가 없음)" : "시장가 매도"} (긴급 정지 중엔 안 함, 하루 손실 한도 정지 중엔 함).
-        <strong> 목표가</strong>는 매도 제안만 (승인해야 팔림)</div>
+        <strong> 목표가</strong>는 {l.auto_trade ? "AI 자동 매도 (승인 없이)" : "매도 제안만 (승인해야 팔림)"}</div>
       {s.params?.ai_exit && (
         <div data-testid="kis-rule-ai-exit"><strong>AI 매도 판단 켜짐</strong> — 목표가에 닿아도 전날 종가 판단이 'AI 강세'면 팔지 않고 손절가를 올림(익절 보류) ·
           매입가 아래 손절가에 닿아도 AI 강세면 그날은 보류(손절 보류), 강제 손절선(첫 매입가 −{Math.min(s.params.stop_pct * 2, s.params.stop_pct + 10)}%)은 무조건 자동 매도 ·
@@ -179,7 +179,9 @@ export default function KisTrade() {
           <Landmark size={18} style={{ color: "var(--accent)" }} /> KIS 모의투자 주문
           <span className="badge badge-accent" style={{ fontSize: 11 }}>{s.server}</span>
         </h1>
-        <p style={{ color: "var(--text-muted)", fontSize: 13 }}>AI 가 주문을 제안하고, <strong>내가 2단계 코드로 승인한 매수만</strong> 장중에 조건이 맞을 때 한국투자증권 모의투자 서버로 나갑니다.
+        <p style={{ color: "var(--text-muted)", fontSize: 13 }}>{s.limits?.auto_trade
+          ? <><strong>AI 자동 매매</strong> — AI 가 판단한 매수·매도를 <strong>승인·2단계 코드 없이</strong> 장중에 조건이 맞으면 한국투자증권 모의투자 서버(가상 자금)로 보냅니다. 실거래 계좌로는 주문하지 않습니다.{" "}</>
+          : <>AI 가 주문을 제안하고, <strong>내가 2단계 코드로 승인한 매수만</strong> 장중에 조건이 맞을 때 한국투자증권 모의투자 서버로 나갑니다.{" "}</>}
           위험을 줄이는 일 — <strong>손절가 도달 매도 · 급변 때 매수 취소</strong> — 는 승인 없이 자동으로 하고 휴대폰으로 알립니다.
           국내·미국은 설정·정지·주문이 따로입니다 (같은 모의투자 계좌).</p>
         <div style={{ marginTop: 10 }}>{tabs}</div>
@@ -201,7 +203,9 @@ export default function KisTrade() {
           <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", justifyContent: "space-between" }}>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <strong style={{ fontSize: 15, color: s.halted ? "var(--red)" : "var(--green)" }}>{s.halted ? (s.watch?.stops_ok ? "정지됨 — 새 주문 안 함 (손절 자동 매도는 계속)" : "정지됨 — 주문 안 함")
-                : "운영 중 — 승인한 매수는 조건 맞으면 주문 · 손절 자동"}</strong>
+                : s.limits?.auto_trade ? "운영 중 — AI 자동 매매 (승인 없이 주문) · 손절 자동" : "운영 중 — 승인한 매수는 조건 맞으면 주문 · 손절 자동"}</strong>
+              <span data-testid="kis-auto" className={`badge ${s.limits?.auto_trade ? "badge-up" : "badge-neutral"}`} style={{ fontSize: 11, alignSelf: "flex-start" }}>
+                {s.limits?.auto_trade ? "🤖 AI 자동 매매 켜짐 — 승인 필요 없음" : "AI 자동 매매 꺼짐 — 내가 승인해야 주문"}</span>
               {s.halted && !s.us_off && <span style={{ fontSize: 12 }}>{s.halted_reason} ({when(s.halted_at)})</span>}
               <span style={{ fontSize: 12, color: "var(--text-muted)" }} data-testid="kis-account">계좌 {s.account}{s.account_source ? ` (.env ${s.account_source})` : ""} · {WINDOW[s.window] || s.window}</span>
               {s.account_source === "KIS_ACCOUNT_NO" && (
@@ -466,6 +470,26 @@ export default function KisTrade() {
         </Card>
       )}
 
+      {s.configured && (
+        <Card icon={ShieldCheck} title="KIS 키 사용 기록" testid="kis-keylog"
+          desc="이 앱이 한국투자증권에서 토큰·접속키를 새로 받은 시각 (최근 20건, 국내·미국 공통). KIS 가 보내는 '토큰 발급' 알림과 비교하세요">
+          {s.key_log?.length ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
+              {s.key_log.map((e: any, i: number) => (
+                <div key={i} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <span style={{ color: "var(--text-muted)", minWidth: 130 }}>{String(e.at).replace("T", " ")}</span>
+                  <strong>{e.kind}</strong><span className="badge badge-neutral" style={{ fontSize: 10.5 }}>{e.server}</span>
+                  <span style={{ color: "var(--text-muted)" }}>{e.why}</span>
+                </div>
+              ))}
+            </div>
+          ) : <p style={{ fontSize: 12, color: "var(--text-muted)" }}>아직 기록 없음 (이번 업데이트부터 기록)</p>}
+          <p style={{ fontSize: 11.5, color: "var(--text-muted)", lineHeight: 1.6, marginTop: 8 }}>
+            토큰은 하루(23시간) 한 번, 서버를 다시 켜도 저장된 것을 다시 씁니다. <strong>여기 없는 시각에 KIS 발급 알림이 오면</strong> 다른 곳(다른 PC·서버 등)에서
+            같은 앱키를 쓰는 것이니, 그런 곳이 없다면 KIS Developers 에서 앱키를 다시 발급하고 <code>backend/.env</code> 를 바꾸세요.</p>
+        </Card>
+      )}
+
       <Card icon={ScrollText} title="감사 로그" testid="kis-audit" desc="누가 언제 무엇을 했는지 — 제안·승인·주문·체결·정지·설정 변경을 모두 남깁니다 (지우지 않음)">
         {log.error && <p style={{ color: "var(--red)", fontSize: 12 }}>{errMsg(log.error)}</p>}
         {log.data?.items?.length ? narrow ? (
@@ -587,7 +611,7 @@ function ConfigCard({ s, onSaved }: { s: any; onSaved: () => void }) {
     meta: { inlineError: true }, onSuccess: (d) => { toast(d.message, "info"); setCode(""); onSaved(); } });
   const meta = s.limit_meta as Record<string, any>;
   const LIMIT_GROUPS = limitGroups();
-  const grouped = new Set(LIMIT_GROUPS.flatMap((g) => g[2]));
+  const grouped = new Set([...LIMIT_GROUPS.flatMap((g) => g[2]), "auto_trade"]);   // 자동 매매는 숫자 칸 대신 체크 상자
   const groups = LIMIT_GROUPS.map(([t, d, keys], i) => [t, d, [...keys, ...(i === LIMIT_GROUPS.length - 1 ? Object.keys(meta).filter((k) => !grouped.has(k)) : [])]] as const);
   const limitField = (k: string) => meta[k] && (
     <Field key={k} label={meta[k].label} range={`${meta[k].min.toLocaleString()} ~ ${meta[k].max.toLocaleString()}`} value={lim[k]} onChange={(n) => setLim({ ...lim, [k]: n })} />
@@ -605,6 +629,11 @@ function ConfigCard({ s, onSaved }: { s: any; onSaved: () => void }) {
   }
   return (
     <Card icon={Settings2} title="안전장치 · 매매 규칙" testid="kis-config" desc="바꾸려면 2단계 코드가 필요합니다. 매매 규칙은 AI 모의투자와 같은 항목입니다">
+      <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, lineHeight: 1.5 }}>
+        <input type="checkbox" data-testid="kis-opt-auto_trade" checked={!!lim.auto_trade} onChange={(e) => setLim({ ...lim, auto_trade: e.target.checked ? 1 : 0 })} style={{ marginTop: 3 }} />
+        <span><strong>AI 자동 매매</strong> <span style={{ color: "var(--text-muted)" }}>— AI 가 판단한 매수·매도·목표가 매도를 승인·2단계 코드 없이 주문 (모의투자 서버 전용).
+          주문 한도·하루 손실 한도·급변 취소 등 안전장치는 그대로. 끄면 예전처럼 내가 승인해야 주문</span></span>
+      </label>
       {groups.map(([t, d, keys]) => <Group key={t} title={t} desc={d} testid="kis-config-group">{keys.map(limitField)}</Group>)}
       <Group title="AI 매매 규칙" desc="무엇을 살지·언제 팔지 (AI 모의투자와 같은 항목)" testid="kis-config-group">
         {PARAM_KEYS.map((k) => <Field key={k} label={PARAM_LABEL[k]} range={s.param_meta?.[k] ? `${s.param_meta[k].min.toLocaleString()} ~ ${s.param_meta[k].max.toLocaleString()}` : undefined} value={par[k]} onChange={(n) => setPar({ ...par, [k]: n })} />)}

@@ -13,6 +13,7 @@ import json
 import re
 import time
 from datetime import datetime
+from pathlib import Path
 
 from app.core.config import settings
 from app.services.market_calendar import _TZ, is_trading_day
@@ -32,6 +33,8 @@ _interest: dict = {}       # 종목 → 마지막으로 물은 시각
 _status: dict = {"connected": False, "subscribed": 0, "last_message": None, "last_error": None, "reconnects": 0,
                  "approval_at": None}
 _approval: dict = {"key": None, "at": 0.0}
+KEY_TTL = 20 * 3600
+KEY_FILE = Path(__file__).resolve().parents[2] / ".kis_ws_key.json"   # git 제외
 
 
 def _now() -> float:
@@ -120,10 +123,39 @@ def _sub_msg(key: str, symbol: str, on: bool) -> str:
                        "body": {"input": {"tr_id": TR, "tr_key": symbol}}})
 
 
+def _key_id(base_url: str, app_key: str) -> str:
+    import hashlib
+    return hashlib.sha256(f"ws|{base_url}|{app_key}".encode()).hexdigest()[:16]
+
+
+def _load_key(kid: str):
+    """서버를 다시 켜도 접속키 재사용 (예전엔 켤 때마다 새로 받음 → KIS 발급 알림이 여러 번)"""
+    try:
+        d = json.loads(KEY_FILE.read_text(encoding="utf-8"))
+        if d.get("id") == kid and _now() - float(d["at"]) < KEY_TTL:
+            _approval.update(key=d["key"], at=float(d["at"]))
+    except (FileNotFoundError, ValueError, KeyError, TypeError, OSError):
+        pass
+
+
+def _save_key(kid: str):
+    try:
+        KEY_FILE.write_text(json.dumps({"id": kid, "key": _approval["key"], "at": _approval["at"]}), encoding="utf-8")
+        try:
+            KEY_FILE.chmod(0o600)   # 접속키 = 시세 받는 권한 → 이 계정만 읽기 (Windows 는 무시됨)
+        except OSError:
+            pass
+    except OSError as e:
+        print(f"[kis_ws] 접속키 저장 실패: {e}")
+
+
 async def approval_key() -> str:
-    """웹소켓 접속키 (하루 쓰고 다시 받음)"""
-    from app.services.kis_api import kis_client
-    if _approval["key"] and _now() - _approval["at"] < 20 * 3600:
+    """웹소켓 접속키 (20시간 쓰고 다시 받음, backend/.kis_ws_key.json 에 저장해 재시작해도 재사용)"""
+    from app.services.kis_api import kis_client, record_issue
+    kid = _key_id(kis_client.base_url, kis_client.app_key)
+    if not _approval["key"]:
+        _load_key(kid)
+    if _approval["key"] and _now() - _approval["at"] < KEY_TTL:
         return _approval["key"]
     r = await kis_client._client().post(f"{kis_client.base_url}/oauth2/Approval", json={
         "grant_type": "client_credentials", "appkey": kis_client.app_key, "secretkey": kis_client.app_secret})
@@ -134,6 +166,8 @@ async def approval_key() -> str:
     if r.status_code != 200 or not d.get("approval_key"):
         raise RuntimeError(f"KIS 웹소켓 접속키 발급 실패 (HTTP {r.status_code}): {d.get('error_description') or d.get('msg1') or r.text[:120]}")
     _approval.update(key=d["approval_key"], at=_now())
+    _save_key(kid)
+    record_issue("웹소켓 접속키", kis_client.base_url, "20시간 지나 만료" if _status["approval_at"] else "서버 시작 — 저장된 접속키 없음·만료")
     _status["approval_at"] = datetime.now().isoformat(timespec="seconds")
     return _approval["key"]
 

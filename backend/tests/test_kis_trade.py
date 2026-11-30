@@ -104,6 +104,9 @@ def kenv(monkeypatch):
     monkeypatch.setattr(security, "_now", lambda: clock["t"].timestamp())
     monkeypatch.setattr(kis_trade, "AsyncSessionLocal", Session)
     monkeypatch.setattr(kis_trade, "_alert_admins", lambda *a, **k: None)
+    # 아래 테스트 대부분은 '승인해야 주문' 흐름을 검사 → 자동 매매 기본값을 끔 (자동 매매는 auto_on() 으로 켜서 따로 검사)
+    monkeypatch.setitem(kis_trade.LIMITS, "auto_trade", (0, 0, 1))
+    monkeypatch.setitem(kis_trade.LIMITS_US, "auto_trade", (0, 0, 1))
     b = FakeBroker()
     for name in ("balance", "order", "executions", "cancel"):
         monkeypatch.setattr(kis_order, name, getattr(b, name))
@@ -1595,3 +1598,107 @@ def test_intraday_proposal_never_averages_down(kenv, monkeypatch):
     kenv.clock["t"] = dt.datetime(2026, 11, 24, 10, 0, tzinfo=KST)
     run(kis_trade.propose_intraday(kenv.uid))
     assert not [i for i in kenv.c.get("/api/kis/orders").json()["items"] if i["source"] == "add"]
+
+
+# ---------------- AI 자동 매매 (사용자 결정 2026-11-30 — 모의투자는 승인·2단계 없이) ----------------
+
+def auto_on(env):
+    """설정에서 자동 매매를 켬 (2단계 코드로 설정 저장 — 켜는 건 한 번만)"""
+    r = env.c.put("/api/kis/config", json={"limits": {"auto_trade": 1}, "totp_code": env.code()})
+    assert r.status_code == 200 and r.json()["limits"]["auto_trade"] == 1, r.text
+
+
+def test_auto_trade_default_on_and_label():
+    import importlib
+    import app.services.kis_trade as kt
+    src = importlib.util.find_spec("app.services.kis_trade").origin
+    assert '"auto_trade": (1, 0, 1)' in open(src, encoding="utf-8").read()   # 실제 기본값 = 켬 (kenv 는 테스트용으로 끔)
+    assert "AI 자동 매매" in kt.LIMIT_LABELS["auto_trade"]
+    with pytest.raises(ValueError):
+        kt.clean_limits({"auto_trade": 2})
+
+
+def test_auto_trade_propose_approved_without_code(kenv, monkeypatch):
+    """자동 매매: 장 마감 후 AI 판단 → '승인' 상태로 → 다음 장중 조건이 맞으면 승인·코드 없이 주문 + 푸시"""
+    from app.services import papertrade
+    pushed, alerts = [], []
+    monkeypatch.setattr(kis_trade, "_push", lambda title, body, priority=3, tags=None, **kw: pushed.append(title))
+    monkeypatch.setattr(kis_trade, "_alert_admins", lambda *a, **k: alerts.append(a[0]))
+    kenv.b.holdings["000660"] = [3, 190_000]
+    auto_on(kenv)
+
+    def row(name, score, prob, close):
+        return {"name": name, "score": score, "prob": prob, "close": close, "quant": 80, "grade": "A", "accum": 30, "accum_ok": False, "ma50": close * 0.9}
+
+    async def fake_analyze(market, user_id, positions, params):
+        return {"rows": {"005930": row("삼성", 75, 62, 70_000), "000660": row("하이닉스", 30, 35, 200_000)},
+                "regime": "상승 추세", "events": [], "aw": None, "last": "2026-11-23", "errors": [], "index": []}
+    monkeypatch.setattr(papertrade, "analyze_live", fake_analyze)
+    kenv.clock["t"] = dt.datetime(2026, 11, 23, 15, 46, tzinfo=KST)
+    run(kis_trade.tick())
+    items = {(i["side"], i["symbol"]): i for i in kenv.c.get("/api/kis/orders").json()["items"]}
+    assert {i["status"] for i in items.values()} == {"approved"}         # 승인 대기 없이 바로 승인
+    assert kenv.b.orders == [] and alerts and "자동 주문" in alerts[0]   # 장 닫힘 — 아직 주문 안 함
+    log = run(kis_trade.list_log())
+    assert any(l["action"] == "propose" and "AI 자동 매매" in l["detail"] for l in log)
+    # 다음 날 장중: 매도 먼저, 매수는 개장 5분 뒤 조건 맞으면 지정가 — 사람이 누르는 것 없음
+    kenv.b.prices.update({"005930": 70_000, "000660": 200_000})
+    kenv.clock["t"] = dt.datetime(2026, 11, 24, 9, 10, tzinfo=KST)
+    run(kis_trade.watch())
+    sides = sorted((o["side"], o["symbol"]) for o in kenv.b.orders)
+    assert sides == [("buy", "005930"), ("sell", "000660")], kenv.b.orders
+    assert "AI 자동 매수 주문 — 삼성" in pushed and "AI 자동 매도 주문 — 종목000660" in pushed
+    # 안전장치는 그대로: 하루 주문 횟수 등 (submit 이 확인) — 정지하면 새 주문 안 보냄
+    st = run(kis_trade.overview(with_balance=False))
+    assert st["limits"]["auto_trade"] == 1 and isinstance(st["key_log"], list) and st["limit_meta"]["auto_trade"]["max"] == 1
+
+
+def test_auto_trade_target_sells_and_leftover_proposals(kenv, monkeypatch):
+    """자동 매매: 목표가 도달 → 승인 없이 매도 / 켜기 전에 만든 '승인 대기' 제안 → 다음 1분 확인 때 승인"""
+    kenv.b.holdings["005930"] = [10, 70_000]
+    run(kis_trade.rebaseline(kenv.uid))
+    old = buy(kenv, sym="000660", budget=500_000, ref=200_000)           # 켜기 전 제안 (승인 대기)
+    assert order(kenv, old).status == "proposed"
+    auto_on(kenv)
+    kenv.b.prices.update({"005930": 81_000, "000660": 200_000})          # 목표 80,500 위
+    run(kis_trade.watch())
+    sells = [o for o in kenv.b.orders if o["side"] == "sell"]
+    assert len(sells) == 1 and sells[0]["symbol"] == "005930" and sells[0]["qty"] == 10
+    items = run(kis_trade.list_orders("all"))
+    ex = next(i for i in items if i["source"] == "exit")
+    assert "AI 자동 매도" in ex["reason"] and ex["status"] in ("submitted", "filled")
+    run(kis_trade.tick())                                                 # 남은 제안 → 승인 → 장중이면 주문
+    assert order(kenv, old).status in ("submitted", "filled", "approved") and order(kenv, old).decided_by is None
+    assert any(l["action"] == "auto_approve" for l in run(kis_trade.list_log()))
+
+
+def test_auto_trade_off_and_halt_still_stop(kenv, monkeypatch):
+    """자동 매매를 꺼도(설정) 예전처럼 승인 대기 / 긴급 정지 중엔 자동 승인·주문 안 함"""
+    auto_on(kenv)
+    run(kis_trade.halt(kenv.uid))
+    k = buy(kenv)
+    run(kis_trade.tick())
+    assert order(kenv, k).status == "proposed" and kenv.b.orders == []   # 정지 중 — 승인 안 함
+    run(kis_trade.resume(kenv.uid))
+    r = kenv.c.put("/api/kis/config", json={"limits": {"auto_trade": 0}, "totp_code": kenv.code()})
+    assert r.status_code == 200 and r.json()["limits"]["auto_trade"] == 0
+    run(kis_trade.tick())
+    assert order(kenv, k).status == "proposed"
+
+
+def test_auto_trade_intraday_buys_go_out(kenv, monkeypatch):
+    """자동 매매: 장중 판단(두 번 연속 통과)도 승인 없이 → 감시가 바로 지정가 매수"""
+    e = _intraday_env(kenv, monkeypatch)
+    auto_on(kenv)
+    pushed = []
+    monkeypatch.setattr(kis_trade, "_push", lambda title, body, priority=3, tags=None, **kw: pushed.append(title))
+    assert run(kis_trade.propose_intraday())["proposed"] == 0           # 첫 통과 = 확인 대기 (그대로)
+    kenv.clock["t"] = dt.datetime(2026, 11, 24, 10, 5, tzinfo=KST)
+    r = run(kis_trade.propose_intraday())
+    assert r["proposed"] == 1 and "장중 AI 자동 매수 1건" in pushed
+    new = [i for i in run(kis_trade.list_orders()) if i["source"] == "intraday"]
+    assert new[0]["status"] == "approved"
+    kenv.b.prices["035420"] = 101_000
+    run(kis_trade.watch())
+    assert any(o["symbol"] == "035420" and o["side"] == "buy" and o["limit"] for o in kenv.b.orders)
+    assert e is not None
