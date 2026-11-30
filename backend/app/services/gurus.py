@@ -106,8 +106,11 @@ def ua_problem(v: str) -> str | None:
 def _ua() -> str:
     # SEC 는 연락처 없는 User-Agent 를 막음 → 기본값은 예시 주소. 본인 '이름 이메일' 로 바꾸길 권장.
     # 형식이 잘못된 값(한글·이메일 없음)은 보내지 않고 기본값을 씀 (한글은 HTTP 헤더에 못 넣음)
+    # 이메일만 적었으면(띄어쓰기 없음) SEC 형식 '이름 이메일' 이 되게 앱 이름을 앞에 붙임
     v = (getattr(settings, "sec_user_agent", "") or "").strip()
-    return v if v and v.isascii() and "@" in v else DEFAULT_UA
+    if not (v and v.isascii() and "@" in v):
+        return DEFAULT_UA
+    return v if " " in v else f"StockApp/1.0 personal-research {v}"
 
 
 class SecBlocked(RuntimeError):

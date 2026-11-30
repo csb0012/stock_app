@@ -61,6 +61,10 @@ def test_ua_problem_and_fallback(monkeypatch):
     for bad in ("홍길동 hong@naver.com", "StockApp", ""):
         monkeypatch.setattr(gurus.settings, "sec_user_agent", bad, raising=False)
         assert gurus._ua() == gurus.DEFAULT_UA
+    # 이메일만 적으면 앱 이름을 앞에 붙여 '이름 이메일' 형식으로
+    monkeypatch.setattr(gurus.settings, "sec_user_agent", "someone@naver.com", raising=False)
+    assert gurus._ua() == "StockApp/1.0 personal-research someone@naver.com"
+    assert gurus.ua_problem("someone@naver.com") is None
     monkeypatch.setattr(gurus.settings, "sec_user_agent", " Hong GilDong hong@naver.com ", raising=False)
     assert gurus._ua() == "Hong GilDong hong@naver.com"
     st = gurus.status()
