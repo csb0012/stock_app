@@ -102,10 +102,12 @@ services/
                    채점 기준: 50% 초과 상승 / 50% 미만 하락 (정확히 50 만 제외), 55/45 는 '확신 예측' 비교용
   backtest.py    — 최근 1년(DAYS=365) 백테스트: 대상일 전날까지의 데이터만으로 규칙 점수·학습 모델(walk-forward) 예측 → 채점 →
                    prediction_backtest 저장 (증분, 하루 1회 — 저장된 날짜는 규칙 점수를 DB 값으로 재사용) + 학습 모델 최종 학습·채택 판정.
-                   국내 일봉 800개·미국/지수 yfinance 5y. 미래 데이터를 쓰지 않는 것이 핵심 규칙
+                   국내 일봉 800개·미국/지수 yfinance 5y. 미래 데이터를 쓰지 않는 것이 핵심 규칙.
+                   대상 종목 = AI 추천 후보 + 관심·투자종목 + 미국 학습용 대형주 `US_TRAIN_EXTRA`(77개 — 미국 모델 표본 넓히기, 2026-12-01)
   ml_model.py    — 학습 모델(numpy 로지스틱 회귀): feature_frame(특징값), walk_forward, adoption(채택 조건), live_predict(실시간),
                    stack_fit/stack_usable(모델+규칙 결합·보정, 시간순 구간 검증). 실시간 우선순위: 결합 → 모델 단독 → 규칙
-                   변형 US / KR(간밤 미국장 반영, 미국장 마감 후에만) / KR_base / KRF·KRF_base(+외국인·기관 수급) / KRFV·KRFV_base(+수급 + 가치·수익성 E/P·B/P·ROE).
+                   변형 US / USC(+미국 시장 상황 `us_context`: VIX·10년 금리·나스닥·러셀2000 대비·S&P 20일, 그날 종가까지 — refresh_ctx 가 6개월치를 받음)
+                   / KR(간밤 미국장 반영, 미국장 마감 후에만) / KR_base / KRF·KRF_base(+외국인·기관 수급) / KRFV·KRFV_base(+수급 + 가치·수익성 E/P·B/P·ROE).
                    수급 = **전날까지**(확정치가 저녁) · flows.model_series(KIS 우선 + 네이버 과거 약 2년), 실적 = fund_frame(그날 알려진 것만, fundamentals.factor_rows).
                    실시간·백테스트 기록 모두 best() = 검증 통과 + 그때 특징값이 다 있는 변형 중 **검증 판정 적중률 1위** (예전: 수급 포함 우선 고정 순서). 결과 app/data/model_*.json (gitignore)
   scheduler.py   — 자동 예측 기록: 국내 장 시작 전(08:20~)·장 마감 후(15:40~), 미국 장 마감 후(16:10~ ET), 국내 수급 수집(18:10~)

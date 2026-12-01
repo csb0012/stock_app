@@ -34,12 +34,18 @@ BASE_FEATURES = ["ret1", "ret5", "ret20", "rsi", "macd", "bbz", "dist5", "dist20
 OVERNIGHT = ["ov_spx", "ov_ndx"]
 FLOW = ["frgn1", "frgn5", "orgn1", "orgn5"]   # 외국인·기관 순매수 (20일 평균 거래량 대비, 전날까지) — 국내만
 FUND = ["ep", "bp", "roe"]                      # 이익수익률(1/PER)·1/PBR·ROE (그날 알려진 실적) — 국내만
-VARIANT_FEATURES = {"US": BASE_FEATURES, "KR_base": BASE_FEATURES, "KR": BASE_FEATURES + OVERNIGHT,
+# 미국 시장 상황 (그날 종가까지): VIX 수준·변화·60일 대비 위치, 10년 금리 5일 변화, 나스닥·러셀2000 대비 S&P 5일, S&P 20일
+# (2026-12-01 — 실제 Yahoo 일봉 112종목 walk-forward: 방향 50.7~52.2% 로 채택 기준 통과 + 미국 AI 모의투자 시뮬레이션 8칸 모두 규칙보다 나음)
+US_CTX = ["vix", "vix1", "vixz", "tnx5", "ndx_spx5", "rut_spx5", "spx20"]
+CTX_TICKERS = {"VIX": "^VIX", "TNX": "^TNX", "RUT": "^RUT"}
+VARIANT_FEATURES = {"US": BASE_FEATURES, "USC": BASE_FEATURES + US_CTX,
+                    "KR_base": BASE_FEATURES, "KR": BASE_FEATURES + OVERNIGHT,
                     # 수급 포함 모델: 수급 기록이 있는 날짜만 학습 (KIS 30일 + 네이버 과거 약 2년)
                     "KRF_base": BASE_FEATURES + FLOW, "KRF": BASE_FEATURES + OVERNIGHT + FLOW,
                     # 수급 + 가치·수익성 (사용자 요청 2026-12-01 — PER·PBR·ROE 도 상승확률에)
                     "KRFV_base": BASE_FEATURES + FLOW + FUND, "KRFV": BASE_FEATURES + OVERNIGHT + FLOW + FUND}
 KR_VARIANTS = ("KR_base", "KR", "KRF_base", "KRF", "KRFV_base", "KRFV")
+US_VARIANTS = ("US", "USC")
 PREOPEN = ("KR", "KRF", "KRFV")                 # 간밤 미국장 특징이 있는 변형 (미국장 마감 후에만)
 
 LABELS = {
@@ -51,9 +57,11 @@ LABELS = {
     "frgn1": "외국인 순매수(전날)", "frgn5": "외국인 순매수(전날까지 5일)", "orgn1": "기관 순매수(전날)",
     "orgn5": "기관 순매수(전날까지 5일)",
     "ep": "이익수익률(1/PER)", "bp": "1/PBR", "roe": "ROE",
+    "vix": "VIX 수준", "vix1": "VIX 전일 변화", "vixz": "VIX (60일 평균 대비)", "tnx5": "미국 10년 금리 5일 변화",
+    "ndx_spx5": "나스닥−S&P 5일", "rut_spx5": "러셀2000−S&P 5일", "spx20": "S&P500 20일 등락",
 }
 _PCT = {"ret1", "ret5", "ret20", "dist5", "dist20", "dist60", "atr", "gap", "idx1", "idx5", "rel5", "ov_spx", "ov_ndx",
-        "frgn1", "frgn5", "orgn1", "orgn5", "ep", "roe"}
+        "frgn1", "frgn5", "orgn1", "orgn5", "ep", "roe", "vix1", "ndx_spx5", "rut_spx5", "spx20"}
 
 MIN_TRAIN = 800       # 학습 샘플이 이보다 적으면 모델 안 씀
 TRAIN_DAYS = 730      # 최근 2년으로 학습
@@ -76,6 +84,26 @@ def index_returns(idx_candles: list) -> pd.DataFrame:
     return pd.DataFrame({"r1": s.pct_change(), "r5": s / s.shift(5) - 1})
 
 
+def us_context(hist: dict) -> pd.DataFrame | None:
+    """{티커: 일봉} → 날짜별 미국 시장 상황 (US_CTX). 각 날짜 값은 그날 종가까지의 지수만 씀. 필요한 지수가 없으면 None"""
+    need = {"VIX": CTX_TICKERS["VIX"], "TNX": CTX_TICKERS["TNX"], "RUT": CTX_TICKERS["RUT"],
+            "SPX": IDX_TICKERS["US"], "NDX": IDX_TICKERS["NDX"]}
+    if any(len(hist.get(t) or []) < 61 for t in need.values()):
+        return None
+    s = pd.DataFrame({k: _series_by_date(hist[t]) for k, t in need.items()}).sort_index().ffill()
+    vix = s["VIX"].where(s["VIX"] > 0)
+    out = pd.DataFrame(index=s.index)
+    out["vix"] = np.log(vix)
+    out["vix1"] = vix.pct_change().clip(-0.5, 1.0)
+    out["vixz"] = ((vix - vix.rolling(60).mean()) / vix.rolling(60).std().replace(0, np.nan)).clip(-4, 6)
+    out["tnx5"] = s["TNX"].diff(5).clip(-1, 1)
+    spx = s["SPX"]
+    out["ndx_spx5"] = (s["NDX"].pct_change(5) - spx.pct_change(5)).clip(-0.2, 0.2)
+    out["rut_spx5"] = (s["RUT"].pct_change(5) - spx.pct_change(5)).clip(-0.2, 0.2)
+    out["spx20"] = spx.pct_change(20).clip(-0.4, 0.4)
+    return out
+
+
 def fund_frame(symbol: str, candles: list) -> pd.DataFrame | None:
     """국내 종목의 날짜별 E/P·B/P·ROE (그날 알려진 실적만 — fundamentals.factor_rows). 실적이 없으면 None"""
     from app.services import fundamentals
@@ -88,7 +116,7 @@ def fund_frame(symbol: str, candles: list) -> pd.DataFrame | None:
 
 def feature_frame(candles: list, own_idx: pd.DataFrame | None, spx: pd.DataFrame | None = None,
                   ndx: pd.DataFrame | None = None, flows: dict | None = None,
-                  fund: pd.DataFrame | None = None) -> pd.DataFrame:
+                  fund: pd.DataFrame | None = None, usctx: pd.DataFrame | None = None) -> pd.DataFrame:
     """일봉 → 날짜별 특징값 (각 행은 그날 종가까지의 데이터 + 그날 알려진 실적 + 전날까지 수급만 사용)"""
     df = pd.DataFrame(candles)
     df["date"] = df["date"].str[:10]
@@ -147,6 +175,9 @@ def feature_frame(candles: list, own_idx: pd.DataFrame | None, spx: pd.DataFrame
         f["roe"] = (dates.map(fd["roe"]).astype(float) / 100).clip(-0.5, 0.5)
     else:
         f["ep"] = f["bp"] = f["roe"] = np.nan
+    # 미국 시장 상황 (같은 날짜 — 미국 종목은 그날 장 마감 뒤 판단이라 그날 종가 지수까지 알려짐)
+    for col in US_CTX:
+        f[col] = dates.map(usctx[col]).astype(float) if usctx is not None else np.nan
     # 극단값 완화 (분할·오류 데이터가 학습을 망치지 않게)
     for col in ("ret1", "ret5", "ret20", "dist5", "dist20", "dist60", "gap", "rel5"):
         f[col] = f[col].clip(-0.4, 0.4)
@@ -378,17 +409,20 @@ def status() -> dict:
 # ---------------- 실시간 예측 ----------------
 
 async def refresh_ctx():
-    """지수 일봉(코스피·코스닥·S&P500·나스닥) — 실시간 예측의 지수 특징값용 (10분마다)"""
+    """지수 일봉(코스피·코스닥·S&P500·나스닥 + 미국 시장 상황 VIX·10년 금리·러셀2000) — 실시간 예측의 지수 특징값용 (10분마다)"""
     from app.services.quote import batch_yf_history  # 순환 import 방지
     try:
-        hist = await batch_yf_history(list(IDX_TICKERS.values()), "3mo")
-        missing = [t for t, cs in hist.items() if len(cs) < 10]
+        # 6개월: 시장 상황의 VIX 60일 평균 대비 위치에 60거래일 이상 필요
+        hist = await batch_yf_history(list(IDX_TICKERS.values()) + list(CTX_TICKERS.values()), "6mo")
+        missing = [t for t in IDX_TICKERS.values() if len(hist.get(t) or []) < 10]
         if missing:
             raise RuntimeError(f"지수 일봉 부족: {', '.join(missing)}")
         hist = {t: list(cs) for t, cs in hist.items()}
         await _patch_kr_index(hist)
-        _ctx.update(ts=time.time(), idx={t: index_returns(cs) for t, cs in hist.items()},
-                    raw={t: cs for t, cs in hist.items()}, error=None)
+        usctx = us_context(hist)   # 없으면 USC 변형만 못 씀 (US 기본 변형·규칙 점수로)
+        _ctx.update(ts=time.time(), idx={t: index_returns(hist[t]) for t in IDX_TICKERS.values()},
+                    raw={t: hist[t] for t in IDX_TICKERS.values()}, usctx=usctx,
+                    error=None if usctx is not None else "미국 시장 상황(VIX·금리·러셀) 일봉 부족 — USC 모델 사용 안 함")
     except Exception as e:
         _ctx["error"] = str(e)
         print(f"[model] 지수 데이터 조회 실패: {e}")
@@ -440,8 +474,8 @@ def live_predict(market: str, symbol: str, candles: list) -> dict:
         order = [v for v in KR_VARIANTS if known or v not in PREOPEN]
         default = "KR" if known else "KR_base"
     else:
-        order, default = ["US"], "US"
-    feats = feature_frame(candles[-130:], own, spx, ndx, flow, fund)
+        order, default = list(US_VARIANTS), "US"
+    feats = feature_frame(candles[-130:], own, spx, ndx, flow, fund, _ctx.get("usctx") if market == "US" else None)
     row = feats.iloc[-1]
     # 쓸 수 있는(검증 통과 + 오늘 특징값이 다 있는) 변형 중 검증 성적이 가장 좋은 것
     ready = {v: load(v) for v in order}
@@ -463,7 +497,8 @@ def live_predict(market: str, symbol: str, candles: list) -> dict:
     drivers = []
     for i in order:
         f = m["features"][i]
-        val = f"{x[i] * 100:+.1f}%" if f in _PCT else f"{x[i]:+.2f}"
+        val = (f"{math.exp(x[i]):.1f}" if f == "vix" else    # 모델엔 로그값 — 화면엔 실제 VIX
+               f"{x[i] * 100:+.1f}%" if f in _PCT else f"{x[i]:+.2f}")
         drivers.append({"feature": f, "label": LABELS[f], "value": val, "effect": float(contrib[i])})
     use = "stack" if m.get("stack_usable") and m.get("stack") else "model" if m.get("adopted") else None
     return {"prob": p, "variant": variant, "adopted": bool(m.get("adopted")), "reason": m.get("adopt_reason"),

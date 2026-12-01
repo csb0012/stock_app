@@ -353,6 +353,7 @@ export default function Predictions() {
 
 const VARIANT_LABEL: Record<string, string> = {
   US: "미국",
+  USC: "미국 + 시장 상황 (VIX·금리·나스닥/러셀)",
   KRFV: "국내 · 장 시작 전 + 수급 + 가치·수익성(PER·PBR·ROE)",
   KRF: "국내 · 장 시작 전 + 외국인·기관 수급",
   KR: "국내 · 장 시작 전 (간밤 미국장 반영)",

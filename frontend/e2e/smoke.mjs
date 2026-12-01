@@ -657,6 +657,19 @@ async function run() {
     expect(body.includes("수급 과거 기록(네이버 약 2년"), "수급 변형 학습 전 안내가 예전 문구");
   });
 
+  await test("예측 검증: 미국 시장 상황 변형(USC) 채택 상태 표시", { api: makeApi({
+    "GET /api/predictions/review": { ...RF.REVIEW, model: { ...RF.REVIEW.model, USC: { n: 52000, trained_until: "2026-11-30",
+      adopted: true, adopt_reason: "판정 적중률 51.4% > 규칙 50.0%, 방향 50.7% (기준 50.5%)", stack_usable: false,
+      stack_reason: "결합 판정이 2건뿐 (최소 30건)", walk_forward: {}, rules: {}, stack_eval: {} } } },
+    "GET /api/predictions/backtest/status": RF.BACKTEST_STATUS }) }, async (page) => {
+    await page.goto(`${BASE}/predictions`);
+    const row = page.getByText("미국 + 시장 상황 (VIX·금리·나스닥/러셀)");
+    await row.waitFor();
+    const body = await page.locator("body").innerText();
+    expect(body.includes("판정 적중률 51.4% > 규칙 50.0%"), "USC 채택 사유 안 보임");
+    expect(body.includes("모델 사용 중"), "USC 사용 상태 안 보임");
+  });
+
   await test("관심종목 미국: KIS 현재가면 표시 없음 · KIS 실패로 Yahoo 가격이면 'Yahoo·지연 가능' 표시", { api: makeApi({
     "GET /api/watchlist/analysis": F.WATCHLIST.map((w) => w.market !== "US" ? w
       : { ...w, price_source: w.symbol === "AVGO" ? "Yahoo (KIS 실패)" : "KIS" }) }) }, async (page) => {
