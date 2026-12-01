@@ -1263,7 +1263,7 @@ pull 후 패키지 목록이 바뀌었을 때:
   LIMITS_US 1,500·400, ai_exit·avg_down 기본 꺼짐, `_guard`), 파일·함수 이름, API 경로(/kis/status·/kis/orders·/kis/log·/quant·/signals/status·/flows/overview·/paper/accounts/{id}·/predictions/review)를 코드와 대조.
   AI 모의투자·KIS 판단 반영: 안 함 (문서만)
 
-### 2026-12-01 — AI 판단 점검: 상승확률에 수급·PER/PBR/ROE · 변형은 검증 성적 순 · 학습형 비중을 오늘 쓰는 신호로 채점
+### 2026-12-01 — AI 판단 점검: 상승확률에 수급·PER/PBR/ROE · 변형은 검증 성적 순 · 학습형 비중을 오늘 쓰는 신호로 채점 (commit `719ac6d`)
 - 사용자: "퀀트처럼 AI 판단에도 PER·PBR·ROE·이익률·외국인/기관 수급이 반영되는지 확인하고, 도움이 되면 넣고, 로직이 제대로인지·최종 반영 비율을 알려 줘. AI 모의투자·KIS 에도"
 - **점검 결과 (고치기 전)**: AI 점수 = 상승확률 45 + 퀀트 35 + 매집 20 (학습형 비중이면 IC 로 조정·고정과 반반).
   PER·PBR·ROE·이익률·수급은 **퀀트 35% 안에서만**(IC 양수일 때) 들어가고, 상승확률(학습 모델·규칙)엔 PER·PBR·ROE 없음.
