@@ -221,22 +221,30 @@ def market_daily(closes: dict, days: int = 20) -> list:
     return [{**a, **{k: round(a[k]) for k in ("frgn", "orgn", "prsn")}} for a in out[-days:]]
 
 
-def factor_frame(frames: dict) -> pd.DataFrame | None:
+def factor_frame(frames: dict, keep: set | None = None) -> pd.DataFrame | None:
     """퀀트 '수급' 요인: 그 전날까지 5거래일 외국인+기관 순매수 금액 ÷ 20일 평균 거래대금×5.
-    전날까지만 쓰는 이유: 수급 확정치는 저녁에 나와서 장 마감 직후 점수엔 그날 값이 없음 (과거·오늘을 같은 기준으로)"""
+    전날까지만 쓰는 이유: 수급 확정치는 저녁에 나와서 장 마감 직후 점수엔 그날 값이 없음 (과거·오늘을 같은 기준으로).
+    수량 = KIS(쌓인 것) 우선, 없는 날은 네이버 과거 기록(flow_history — 약 2년, 과거 검증용). keep: 이 날짜만 돌려줌"""
+    from app.services import flow_history
     parts = []
     for sym, f in frames.items():
-        s = _mem.get(sym)
-        if not s or f is None or f.empty:
+        if f is None or f.empty:
             continue
-        fl = pd.DataFrame([{"date": d, "q": (v.get("frgn_qty") or 0) + (v.get("orgn_qty") or 0)} for d, v in s.items()])
-        fl = fl.sort_values("date")
-        g = f[["date", "close", "tv20"]].merge(fl, on="date", how="left")
+        s, h = _mem.get(sym) or {}, flow_history.series(sym)
+        if not s and not h:
+            continue
+        q = {d: fo[0] + fo[1] for d, fo in h.items()}
+        q.update({d: (v.get("frgn_qty") or 0) + (v.get("orgn_qty") or 0) for d, v in s.items()})
+        g = f[["date", "close", "tv20"]].reset_index(drop=True)
+        g["q"] = g["date"].map(q).astype(float)
         have = g["q"].notna()
         q5 = g["q"].rolling(5, min_periods=5).sum().shift(1)          # 전날까지 5거래일
         ok5 = have.astype(float).rolling(5, min_periods=5).sum().shift(1) == 5
-        val = (q5 * g["close"]) / (g["tv20"] * 5)
-        parts.append(pd.DataFrame({"date": g["date"], "symbol": sym, "flow": val.where(ok5)}))
+        val = (q5 * g["close"].astype(float)) / (g["tv20"].astype(float) * 5)
+        out = pd.DataFrame({"date": g["date"], "symbol": sym, "flow": val.where(ok5)})
+        if keep is not None:
+            out = out[out["date"].isin(keep)]
+        parts.append(out)
     if not parts:
         return None
     df = pd.concat(parts, ignore_index=True)

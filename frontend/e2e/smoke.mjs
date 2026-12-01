@@ -275,6 +275,9 @@ async function run() {
     await page.getByTestId("quant-table").waitFor();
     const v = await page.getByTestId("quant-validation").innerText();
     for (const s of ["처음 보는 기간", "56.2%", "+2.41%p", "모멘텀(RS) 35%"]) expect(v.includes(s), `검증 영역에 '${s}' 없음`);
+    const per = await page.getByTestId("quant-period").innerText();
+    for (const s of ["1년 수익률", "246거래일(약 12개월)", "3년"]) expect(per.includes(s), `검증 기간 문구에 '${s}' 없음: ${per}`);
+    expect(await page.getByTestId("quant-sources").count() === 0, "과거 자료를 안 받는데 '받는 중' 표시");
     const t = await page.getByTestId("quant-table").innerText();
     for (const s of ["SK하이닉스", "A+", "57.4%", "반도체"]) expect(t.includes(s), `퀀트 표에 '${s}' 없음`);
     expect(await page.getByTestId("regime-warning").count() === 1, "코스닥 하락 추세 경고가 없음");
@@ -416,16 +419,20 @@ async function run() {
     await page.getByTestId("quote-card").getByTestId("guru-badge").waitFor();
   });
 
-  await test("퀀트 점수: 일봉 밖 요인(가치·수익성·수급) 쌓는 중 표시", { api: makeApi({ "GET /api/quant": { ...F.QUANT, quant: { ...F.QUANT.quant,
+  await test("퀀트 점수: 일봉 밖 요인(가치·수익성·수급) 쌓는 중 · 과거에 안 맞음 · 과거 자료 받는 중 표시", { api: makeApi({ "GET /api/quant": { ...F.QUANT, quant: { ...F.QUANT.quant,
     weights: { ...F.QUANT.quant.weights, value: 0.1, flow: 0 },
     factors: [...F.QUANT.quant.factors,
-      { key: "value", name: "가치(저PER·저PBR)", about: "x", extra: true, dates: 40, need_dates: 15, coverage: 1800 },
-      { key: "flow", name: "수급(외국인+기관)", about: "x", extra: true, dates: 3, need_dates: 15, coverage: 1700 }] } } }) }, async (page) => {
+      { key: "value", name: "가치(저PER·저PBR)", about: "x", extra: true, dates: 480, need_dates: 40, coverage: 1800 },
+      { key: "quality", name: "수익성(ROE·이익률)", about: "x", extra: true, dates: 480, need_dates: 40, coverage: 1800 },
+      { key: "flow", name: "수급(외국인+기관)", about: "x", extra: true, dates: 15, need_dates: 40, coverage: 1700 }] },
+    sources: { flow_history: { running: true, done: 300, total: 1900 }, fundamentals: { running: false } } } }) }, async (page) => {
     await page.goto(`${BASE}/quant`);
     await page.getByTestId("quant-validation").waitFor();
     const ex = await page.getByTestId("quant-extra-factor").allInnerTexts();
-    expect(ex.some((x) => x.includes("가치(저PER·저PBR) 10%") && !x.includes("쌓는 중")), `가치 요인 표시 이상: ${ex}`);
-    expect(ex.some((x) => x.includes("수급(외국인+기관) 0%") && x.includes("쌓는 중 3/15일")), `수급 요인 쌓는 중 표시 없음: ${ex}`);
+    expect(ex.some((x) => x.includes("가치(저PER·저PBR) 10%") && !x.includes("쌓는 중") && !x.includes("안 맞음")), `가치 요인 표시 이상: ${ex}`);
+    expect(ex.some((x) => x.includes("수익성(ROE·이익률) 0%") && x.includes("과거에 안 맞음")), `수익성 '과거에 안 맞음' 표시 없음: ${ex}`);
+    expect(ex.some((x) => x.includes("수급(외국인+기관) 0%") && x.includes("쌓는 중 15/40일")), `수급 요인 쌓는 중 표시 없음: ${ex}`);
+    expect((await page.getByTestId("quant-sources").innerText()).includes("과거 수급(약 2년) 받는 중 300/1900"), "과거 수급 받는 중 표시 없음");
     expect((await page.getByTestId("quant-table").innerText()).includes("가치"), "퀀트 표에 가치 열 없음");
   });
 

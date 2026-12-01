@@ -11,3 +11,6 @@ app/data/master_cache.json
 __pycache__
 *.pyc
 *.log
+app/data/quant_frames.pkl
+app/data/kr_daily.pkl
+app/data/flow_history.pkl

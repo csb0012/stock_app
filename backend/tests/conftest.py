@@ -49,6 +49,15 @@ def _no_external_security_calls(monkeypatch, tmp_path):
     from app.services import kis_api, kis_ws
     monkeypatch.setattr(kis_api, "_ISSUE_LOG", tmp_path / "issue_log.json")
     monkeypatch.setattr(kis_ws, "KEY_FILE", tmp_path / "ws_key.json")
+    # 퀀트용 일봉 저장본·네이버 과거 수급도 임시 폴더 (진짜 app/data 를 건드리지 않게)
+    from app.services import accumulation, flow_history
+    monkeypatch.setattr(accumulation, "_DAILY", tmp_path / "kr_daily.pkl")
+    monkeypatch.setattr(flow_history, "_FILE", tmp_path / "flow_history.pkl")
+    monkeypatch.setattr(flow_history, "_data", {})
+
+    async def _no_naver_flow(client, sym, days):
+        raise RuntimeError("테스트: 네이버 수급에 접속하지 않음")
+    monkeypatch.setattr(flow_history, "fetch", _no_naver_flow)
     from app.api.routes import auth   # 로그인 실패·잠금 기록은 모듈에 남으므로 테스트마다 비움
     for d in (auth._fails, auth._locked, auth._acct_fails, auth._acct_locked):
         d.clear()

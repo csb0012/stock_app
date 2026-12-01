@@ -1,6 +1,8 @@
 """가치·재무 (PER·PBR·ROE·영업이익률·성장률·배당) — 가치주 찾기 화면, 퀀트 점수의 가치·수익성 요인, AI 추천 근거
 
 국내: 네이버 증권 모바일 API 의 분기 실적(m.stock.naver.com/api/stock/{코드}/finance/quarter, 최근 실적 5분기 + 예상치)
+      + 연간 실적(.../finance/annual, 최근 3년 + 예상치 — 사용자 요청 2026-12-01: 퀀트 가치·수익성을 더 먼 과거까지 검증하려고.
+      분기가 5개뿐이라 4분기 합(TTM)은 최근 몇 달만 계산됨 → 그 전 날짜는 그날 알려진 최근 연간 실적으로)
       → 예상치(컨센서스)는 안 씀. 종목마다 7일에 한 번 다시 받음 (app/data/fundamentals_kr.json).
       비공식 API 라 형식이 바뀌면 '재무 데이터를 읽지 못함' 오류로 표시 (가짜 값으로 채우지 않음)
 미국: Yahoo 시세(v7 quote — PER·PBR·배당수익률·시가총액·52주 등락) + Yahoo 스크리너 조건 검색
@@ -65,6 +67,27 @@ def parse_quarter(data: dict) -> list:
     return [out[k] for k in sorted(out)]
 
 
+def known_from_annual(key: str) -> date:
+    """연간 실적이 알려진 것으로 보는 날 — 결산월 끝 + 90일 (사업보고서 기한, 3월 결산 회사도 같음)"""
+    y, m = int(key[:4]), int(key[4:6])
+    end = (date(y, m, 1) + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+    return end + timedelta(days=90)
+
+
+def annual_metrics(annual: list, on: date) -> dict | None:
+    """그날 알려진 최근 연간 실적 → metrics 와 같은 키 (eps_ttm = 그해 EPS). 없거나 2년 넘게 묵었으면 None"""
+    known = [x for x in annual or [] if known_from_annual(x["q"]) <= on and x.get("eps") is not None]
+    if not known:
+        return None
+    a = known[-1]
+    if (on - known_from_annual(a["q"])).days > 400:      # 다음 해 실적이 이미 나왔어야 할 때 — 오래된 값은 안 씀
+        return None
+    bps, sales, op = a.get("bps"), a.get("sales"), a.get("op")
+    return {"q": a["q"], "eps_ttm": a["eps"], "bps": bps, "annual": True,
+            "roe": round(a["eps"] / bps * 100, 2) if bps and bps > 0 else None,
+            "op_margin": round(op / sales * 100, 2) if sales and op is not None and sales > 0 else None}
+
+
 def known_from(q: str) -> date:
     """분기 실적이 '알려진 것'으로 보는 날 — 공시 기한 (1~3분기 +45일, 4분기 +90일)"""
     y, m = int(q[:4]), int(q[4:6])
@@ -111,15 +134,18 @@ def with_price(m: dict | None, price: float | None) -> dict | None:
             "div_yield": round(m.get("dps_ttm", 0) / price * 100, 2) if m.get("dps_ttm") else 0.0}
 
 
-def factor_rows(quarters: list, frame: pd.DataFrame) -> pd.DataFrame:
-    """종목 1개: 날짜별 종가(frame: date, close) → 그날 알려진 실적 기준 E/P·B/P·ROE·영업이익률 (퀀트 요인 원값)"""
+def factor_rows(quarters: list, frame: pd.DataFrame, annual: list | None = None) -> pd.DataFrame:
+    """종목 1개: 날짜별 종가(frame: date, close) → 그날 알려진 실적 기준 E/P·B/P·ROE·영업이익률 (퀀트 요인 원값).
+    알려진 분기가 4개 미만인 날은 그날 알려진 최근 연간 실적(annual)으로"""
     rows = []
     cache: dict = {}
+    qs = [(known_from(x["q"]), x["q"]) for x in quarters]
+    an = [(known_from_annual(x["q"]), x["q"]) for x in annual or []]
     for d, c in zip(frame["date"], frame["close"]):
         day = date.fromisoformat(str(d)[:10])
-        known_q = tuple(x["q"] for x in quarters if known_from(x["q"]) <= day)
+        known_q = (tuple(q for k, q in qs if k <= day), tuple(q for k, q in an if k <= day and (day - k).days <= 400))
         if known_q not in cache:
-            cache[known_q] = metrics(quarters, day)
+            cache[known_q] = metrics(quarters, day) or annual_metrics(annual, day)
         m = cache[known_q]
         if not m or not c:
             rows.append((d, np.nan, np.nan, np.nan, np.nan))
@@ -152,8 +178,9 @@ def _save():
         print(f"[fundamentals] 저장 실패: {e}")
 
 
-async def _fetch_kr(client: httpx.AsyncClient, sym: str) -> list:
-    r = await client.get(f"https://m.stock.naver.com/api/stock/{sym}/finance/quarter")
+async def _fetch_kr(client: httpx.AsyncClient, sym: str, period: str = "quarter") -> list:
+    """period: quarter(분기) | annual(연간) — 응답 형식이 같음"""
+    r = await client.get(f"https://m.stock.naver.com/api/stock/{sym}/finance/{period}")
     if r.status_code == 404:
         return []          # 재무 정보가 없는 종목 (신규 상장 등)
     if r.status_code != 200:
@@ -170,7 +197,8 @@ async def refresh_kr(symbols: list, force: bool = False) -> dict:
         cutoff = (date.today() - timedelta(days=KR_REFRESH_DAYS)).isoformat()
         today_s = date.today().isoformat()
         # 실패한 종목은 그날 다시 안 물음 (네이버가 막혔을 때 30분마다 전 종목을 다시 부르지 않게 — 2026-11-26 점검)
-        todo = [s for s in symbols if force or ((data.get(s) or {}).get("fetched", "") < cutoff
+        # 연간 실적("a")이 없는 예전 기록도 한 번 다시 받음 (2026-12-01 추가)
+        todo = [s for s in symbols if force or (((data.get(s) or {}).get("fetched", "") < cutoff or "a" not in (data.get(s) or {"a": 1}))
                                                  and (data.get(s) or {}).get("tried", "") != today_s)]
         _status.update(running=True, done=0, total=len(todo), errors=0, error_samples=[], message=None,
                        started_at=datetime.now().isoformat(timespec="seconds"), finished_at=None)
@@ -180,7 +208,14 @@ async def refresh_kr(symbols: list, force: bool = False) -> dict:
         async def one(client, s):
             async with sem:
                 try:
-                    data[s] = {"q": await _fetch_kr(client, s), "fetched": today}
+                    q = await _fetch_kr(client, s)
+                    try:     # 연간은 퀀트 과거 검증용 — 실패해도 분기 실적은 저장
+                        a = await _fetch_kr(client, s, "annual")
+                    except Exception as e:
+                        a = []
+                        if len(_status["error_samples"]) < 5:
+                            _status["error_samples"].append(f"{s} 연간: {str(e)[:100]}")
+                    data[s] = {"q": q, "a": a, "fetched": today}
                 except Exception as e:
                     _status["errors"] += 1
                     if len(_status["error_samples"]) < 5:
@@ -222,14 +257,22 @@ def kr_now(symbol: str, price: float | None) -> dict | None:
     return with_price(metrics(q, date.today()), price) if q else None
 
 
-def kr_factor_frame(frames: dict) -> pd.DataFrame | None:
-    """퀀트용: {종목: DataFrame(date, close)} → [date, symbol, value, quality] (요인 원값, 그날 알려진 실적만)"""
+def kr_annual(symbol: str) -> list:
+    return (_load().get(symbol) or {}).get("a") or []
+
+
+def kr_factor_frame(frames: dict, keep: set | None = None) -> pd.DataFrame | None:
+    """퀀트용: {종목: DataFrame(date, close)} → [date, symbol, value, quality] (요인 원값, 그날 알려진 실적만).
+    keep: 이 날짜들만 계산 (퀀트는 과거를 5거래일마다만 씀)"""
     parts = []
     for sym, f in frames.items():
-        q = kr_quarters(sym)
-        if not q or f is None or f.empty:
+        q, a = kr_quarters(sym), kr_annual(sym)
+        if not (q or a) or f is None or f.empty:
             continue
-        r = factor_rows(q, f[["date", "close"]])
+        g = f[["date", "close"]]
+        if keep is not None:
+            g = g[g["date"].isin(keep)]
+        r = factor_rows(q, g, a)
         r["symbol"] = sym
         parts.append(r)
     if not parts:

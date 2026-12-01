@@ -25,6 +25,7 @@ export default function Quant() {
   });
   const q = data?.quant;
   const st = data?.status;
+  const srcs = data?.sources;
   const rows: any[] = (q?.top || []).filter((t: any) => t.score >= min);
   const v = q?.validation;
   const keys: string[] = (q?.factors || []).map((f: any) => f.key);
@@ -96,8 +97,12 @@ export default function Quant() {
                     </tbody>
                   </table>
                 </div>
-                <p style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 6 }}>
-                  일봉 200개로 계산해서 검증 기간이 약 1~2개월로 짧습니다 — 높은 구간이 꾸준히 50%를 넘는지 며칠에 걸쳐 확인하세요. 상장폐지 종목은 빠져 있어 조금 좋게 나올 수 있음.
+                <p style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 6, lineHeight: 1.6 }} data-testid="quant-period">
+                  {q.long && v.test_days
+                    ? <>일봉 약 {Math.round((q.history_days + 252) / 250 * 10) / 10}년 치로 계산 (모멘텀에 1년 수익률 포함) · 비중을 정한 기간 {v.train_days}거래일,
+                        검증 기간 <strong>{v.test_days}거래일(약 {Math.round(v.test_days / 21)}개월)</strong> · 과거 날짜는 {q.sample_step}거래일마다 1개씩 씀.</>
+                    : <>일봉 200개로 계산해서 검증 기간이 약 1~2개월로 짧습니다 — 높은 구간이 꾸준히 50%를 넘는지 며칠에 걸쳐 확인하세요.</>}
+                  {" "}상장폐지 종목은 빠져 있어 조금 좋게 나올 수 있음.
                 </p>
               </>
             ) : <p style={{ fontSize: 12, color: "var(--text-muted)" }}>검증할 기간이 아직 부족합니다.</p>}
@@ -110,9 +115,19 @@ export default function Quant() {
                   {f.extra && f.dates < f.need_dates && (
                     <span style={{ color: "var(--yellow)" }}> (쌓는 중 {f.dates}/{f.need_dates}일)</span>
                   )}
+                  {f.extra && f.dates >= f.need_dates && !(q.weights?.[f.key] > 0) && (
+                    <span style={{ color: "var(--text-muted)" }} title="과거 기록으로 확인해 보니 점수가 높을수록 오히려 덜 올라서 비중 0"> (과거에 안 맞음)</span>
+                  )}
                 </span>
               ))}
             </div>
+            {(srcs?.flow_history?.running || srcs?.fundamentals?.running) && (
+              <p style={{ fontSize: 11.5, color: "var(--accent)", marginTop: 8 }} data-testid="quant-sources">
+                {srcs.flow_history?.running && <>과거 수급(약 2년) 받는 중 {srcs.flow_history.done}/{srcs.flow_history.total} </>}
+                {srcs.fundamentals?.running && <>재무(분기·연간) 받는 중 {srcs.fundamentals.done}/{srcs.fundamentals.total}</>}
+                {" "}— 다 받으면 가치·수익성·수급 비중을 다시 계산합니다.
+              </p>
+            )}
           </section>
 
           {/* 목록 */}

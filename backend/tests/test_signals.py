@@ -260,7 +260,7 @@ def _universe_with_extra(n_dates_extra: int, informative: bool):
 
 
 def test_quant_extra_factor_needs_enough_dates():
-    frames, names, extra = _universe_with_extra(25, informative=True)   # 20거래일 뒤 결과가 난 날짜는 5개뿐
+    frames, names, extra = _universe_with_extra(55, informative=True)   # 20거래일 뒤 결과가 난 날은 35거래일 (< 40)
     q = quant.build(frames, names, extra)
     json.dumps(q, allow_nan=False)
     assert q["weights"]["value"] == 0
@@ -271,7 +271,7 @@ def test_quant_extra_factor_needs_enough_dates():
 
 def test_quant_extra_factor_gets_weight_when_validated():
     # 미래 수익률을 그대로 넣은 '정답' 요인 — 날짜가 충분하면 IC 가 커서 비중을 받아야 함 (계산 경로 확인용)
-    frames, names, extra = _universe_with_extra(60, informative=True)
+    frames, names, extra = _universe_with_extra(70, informative=True)   # 결과가 난 날 50거래일 (5거래일마다 10개)
     q = quant.build(frames, names, extra)
     assert q["weights"]["value"] > 0.3
     assert q["weights"]["quality"] == 0 and q["weights"]["flow"] == 0       # 값이 없는 요인
@@ -540,9 +540,17 @@ def test_background_fill_does_not_retry_storm(monkeypatch):
     monkeypatch.setattr(accumulation, "rebuild_quant", no_rebuild)
     monkeypatch.setattr(kis_api, "mark_background", lambda: None)
     monkeypatch.setattr(signals, "_loop_status", {"last_fund": None, "last_flow_boot": None, "last_error": None})
+    from app.services import flow_history
+
+    async def bad_hist(client, sym, days):
+        calls["hist"] = calls.get("hist", 0) + 1
+        raise RuntimeError("네이버 수급 막힘")
+    monkeypatch.setattr(flow_history, "fetch", bad_hist)
     run(signals.tick())
     run(signals.tick())
     assert calls["kis"] == 1                                     # 수급 전 종목 수집도 하루 한 번
+    assert calls["hist"] == 2                                    # 네이버 과거 수급도 실패한 종목은 그날 다시 안 물음
+    assert "실패" in signals.status()["flow_history"]["message"]
 
 
 def test_flow_stock_daily_and_route(api_client, monkeypatch):

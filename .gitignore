@@ -46,4 +46,6 @@ backend/app/data/ark_daily.json
 backend/app/data/sec_tickers.json
 backend/app/data/fundamentals_kr.json
 backend/app/data/quant_frames.pkl
+backend/app/data/kr_daily.pkl
+backend/app/data/flow_history.pkl
 backend/app/data/*.tmp

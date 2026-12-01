@@ -156,11 +156,12 @@ export const REGIME = {
 
 export const QUANT = {
   quant: {
-    date: "2026-11-20", universe: 2412, horizon_days: 20, useful: true,
+    date: "2026-11-20", universe: 2412, horizon_days: 20, useful: true, long: true, history_from: "2024-11-12", history_days: 498, sample_step: 5,
     weights: { rs: 0.35, trend: 0.25, updown: 0.1, lowvol: 0.05, high52: 0.25 },
     ic: { rs: 0.041, trend: 0.03, updown: 0.012, lowvol: 0.006, high52: 0.03 },
     validation: {
-      train: ["2026-07-01", "2026-07-20"], test: ["2026-08-20", "2026-10-22"], ic: 0.035, spread: 2.41, n: 52000,
+      train: ["2024-11-12", "2025-09-24"], test: ["2025-10-27", "2026-10-22"], ic: 0.035, spread: 2.41, n: 52000,
+      train_days: 216, test_days: 246, sample_dates: 50,
       train_weights: {},
       buckets: [
         { range: "80~100", lo: 80, hi: 100, n: 10400, beat_rate: 56.2, avg_excess: 1.21 },
@@ -171,7 +172,7 @@ export const QUANT = {
       ],
     },
     factors: [
-      { key: "rs", name: "모멘텀(RS)", about: "최근 1·3·6개월 수익률 가중" }, { key: "trend", name: "추세", about: "이평 정배열" },
+      { key: "rs", name: "모멘텀(RS)", about: "최근 3·6·9·12개월 수익률 가중" }, { key: "trend", name: "추세", about: "이평 정배열" },
       { key: "updown", name: "거래량 매집", about: "상승일/하락일 거래량" }, { key: "lowvol", name: "안정성", about: "저변동성" },
       { key: "high52", name: "고점 근접", about: "200일 고점 대비" },
     ],
@@ -182,4 +183,6 @@ export const QUANT = {
     ],
   },
   error: null, status: { running: false, done: 0, total: 0, stale: false }, base_date: "2026-11-20",
+  sources: { flow_history: { running: false, done: 0, total: 0, symbols: 1900, message: null },
+             fundamentals: { running: false, done: 0, total: 0, kr_symbols: 2100, message: null } },
 };

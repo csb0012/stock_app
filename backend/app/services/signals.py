@@ -31,8 +31,11 @@ def kr_prices() -> tuple:
     return {s: v.get("price") for s, v in sc.items()}, {s: v.get("tv20") for s, v in sc.items()}
 
 
+CLOSES_DAYS = 160   # 요인 원값 파일은 3년 치라 수급 계산에 필요한 최근 날짜만 메모리에 둠
+
+
 def kr_closes() -> dict:
-    """{종목: {날짜: 종가}} — 마지막 스캔의 요인 원값 파일에서 (바뀌었을 때만 다시 읽음)"""
+    """{종목: {날짜: 종가}} 최근 CLOSES_DAYS 거래일 — 마지막 스캔의 요인 원값 파일에서 (바뀌었을 때만 다시 읽음)"""
     from app.services import accumulation
     try:
         mt = accumulation._FRAMES.stat().st_mtime
@@ -40,7 +43,8 @@ def kr_closes() -> dict:
         return {}
     if _frames_cache["mtime"] != mt:
         fr = accumulation.load_frames() or {}
-        _frames_cache.update(mtime=mt, closes={s: dict(zip(f["date"], f["close"])) for s, f in fr.items()})
+        _frames_cache.update(mtime=mt, closes={s: dict(zip(f["date"].iloc[-CLOSES_DAYS:], f["close"].iloc[-CLOSES_DAYS:].astype(float)))
+                                               for s, f in fr.items()})
     return _frames_cache["closes"] or {}
 
 
@@ -127,11 +131,13 @@ def kr_value_rows() -> list:
 
 # ---------------- 뒤에서 채우기 ----------------
 
-_loop_status = {"last_fund": None, "last_flow_boot": None, "last_error": None}
+_loop_status = {"last_fund": None, "last_flow_boot": None, "last_flow_hist": None, "last_error": None}
 
 
 def status() -> dict:
-    return {**_loop_status, "fundamentals": fundamentals.status(), "flows": flows.status(), "gurus": gurus.status()}
+    from app.services import flow_history
+    return {**_loop_status, "fundamentals": fundamentals.status(), "flows": flows.status(), "gurus": gurus.status(),
+            "flow_history": flow_history.status()}
 
 
 async def _wait_scan():
@@ -161,6 +167,12 @@ async def tick():
         mark_background()
         r = await flows.collect(uni)
         _loop_status["last_flow_boot"] = f"{datetime.now().isoformat(timespec='seconds')} {len(uni)}종목 · 새 날짜 {r['added']}건"
+        changed = True
+    # 네이버 과거 수급 (퀀트 '수급' 요인 검증용 약 2년 — 처음 한 번 길게, 그 뒤 20일마다 최근 60일만. 사용자 요청 2026-12-01)
+    from app.services import flow_history
+    if flow_history.todo(uni):
+        st = await flow_history.refresh(uni)
+        _loop_status["last_flow_hist"] = datetime.now().isoformat(timespec="seconds") + " " + (st.get("message") or "")
         changed = True
     if changed:
         await accumulation.rebuild_quant()

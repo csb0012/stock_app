@@ -178,7 +178,11 @@ services/
   flows.py       — 국내 외국인·기관·개인 일별 순매수 (KIS FHKST01010900, 최근 30일만 줘서 investor_flow 테이블에 매일 쌓음, 100종목씩 묶어 저장).
                    대상 = 추천·관심·투자 + 퀀트 대상(거래대금 1억↑) 전 종목 (scheduler flow_kr 18:10 → accumulation.rebuild_quant).
                    stock_signal(쌍끌이 연속 일수·5일 순매수 금액(수량×종가 어림)·강도·설명) · rankings(쌍끌이/외국인/기관/개미 순매수·순매도/동반 순매도)
-                   · market_daily(날짜별 개인·외국인·기관 합계 = 개미 동향) · retail_check('개인만 순매수' 종목의 다음 날 종가부터 20거래일 초과수익 → 감점 여부 active) · factor_frame(퀀트 '수급' 요인 = **전날까지** 5일 외국인+기관 순매수 ÷ 거래대금)
+                   · market_daily(날짜별 개인·외국인·기관 합계 = 개미 동향) · retail_check('개인만 순매수' 종목의 다음 날 종가부터 20거래일 초과수익 → 감점 여부 active) · factor_frame(퀀트 '수급' 요인 = **전날까지** 5일 외국인+기관 순매수 ÷ 거래대금,
+                   KIS 값 우선 + 없는 날은 flow_history)
+  flow_history.py— 네이버 과거 수급(m.stock.naver.com/api/stock/{코드}/trend, pageSize 60·bizdate 그날 '전' 페이지) — 퀀트 '수급' 요인 과거 검증용 약 2년(HIST_DAYS 520, 사용자 요청 2026-12-01).
+                   처음 종목당 약 9번, 그 뒤 20일마다 최근 60일만 · 오늘 행 버림 · app/data/flow_history.pkl(int32/float32 배열) · 실패 종목은 그날 다시 안 물음.
+                   signals.tick 이 퀀트 대상 종목으로 refresh. 화면 수급 동향·쌍끌이·학습 모델은 그대로 KIS
   gurus.py       — 투자 대가 33명 (SEC 13F, data.sec.gov submissions → 13F-HR 정보 표 XML, 원본만·옵션/채권 제외, 대가당 최근 8분기).
                    CUSIP → 티커: OpenFIGI(키 없이 1분 25번×10개) → 못 찾으면 SEC company_tickers.json 이름 맞추기(norm_name·match_name, 모호하면 안 씀).
                    build(): 대가별 비중·직전 분기 대비 신규/추가/축소/전량 매도·최근 1년 추정 수익률(지금 보유 종목 1년 주가의 비중 평균, Yahoo) / 종목별 보유·산·판 대가.
@@ -194,12 +198,15 @@ services/
   bok.py         — 한국은행 금통위: 결정회의 일정(pYear)·기준금리 추이 표·메인 결정문 파싱 (www.bok.or.kr, 키 없음, 6시간·결정일 30분 캐시).
                    decision_on(그날): 표에 변경 → 인상/인하 · 메인 결정문이 그날 → 그것 · 지난 회의 → 동결 · 당일 10시 전 → 발표 전 (짐작 안 함)
   fundamentals.py— 가치·재무. 국내 = 네이버 분기 실적(m.stock.naver.com/api/stock/{코드}/finance/quarter, 예상치 제외, 종목마다 7일, app/data/fundamentals_kr.json)
+                   + 연간 실적(.../finance/annual 최근 3년, 키 "a" — 없는 예전 기록은 한 번 다시 받음, 실패해도 분기는 저장)
                    → metrics(그날 **알려진** 분기만: 1~3분기 끝+45일, 4분기 +90일 → TTM EPS·BPS·ROE·영업이익률·전년 동분기 성장률·배당) · with_price → PER·PBR·배당수익률.
+                   factor_rows = 분기 4개가 안 알려진 날은 annual_metrics(그날 알려진 최근 연간, 결산월 끝 +90일, 400일 넘게 묵으면 안 씀) — 퀀트 과거 검증용
                    kr_factor_frame = 퀀트 '가치'(E/P·B/P 백분위)·'수익성'(ROE·영업이익률) 요인 (날짜별, 미래 실적 안 씀). KR_SCREENS(토스식 9개 조건) · run_screen.
                    미국 = yahoo_quotes(v7 quote 묶음, 1시간 캐시 — 대가 보유 종목 1년 등락·PER) · us_screen_sync(Yahoo 스크리너 조건 8개: 저평가 성장주·미래의 배당왕 등)
   signals.py     — 투자 신호 묶음: for_row(시장, 종목, 가격) → {guru, value, flow, score_parts, bonus} (AI 추천 행·종목 상세).
                    apply_longterm = 장기 점수 + bonus (검증된 것만: 대가 = 따라 사기 검증 통과 시, 국내 가치·수익성·수급 = 퀀트 비중 > 0 일 때 ±최대 5점) — long_term_base 에 원래 점수.
-                   loop(시작 5분 뒤, 30분마다): 스캔 끝나길 기다림 → 재무 7일 지난 종목 받기 → 수급이 대상의 절반 미만이면 전 종목 수집 → rebuild_quant.
+                   loop(시작 5분 뒤, 30분마다): 스캔 끝나길 기다림 → 재무 7일 지난 종목 받기 → 수급이 대상의 절반 미만이면 전 종목 수집 → 네이버 과거 수급(flow_history) → rebuild_quant.
+                   kr_closes = 요인 원값 파일의 최근 160거래일 종가만 (3년 치를 메모리에 안 둠).
                    live_candidates(시장) = AI 모의투자·KIS 주문 판단 후보 넓히기 (사용자 결정 2026-11-26 — 후보만, 사고팔지는 AI 점수):
                    국내 = 가치주 조건 상위 10(퀀트 점수 순) + 쌍끌이 2일↑ 10 + 개인만 순매수 감점(retail_status 가 과거 검증 통과일 때만 −5),
                    미국 = 가치주 찾기 조건 상위(us_value_candidates: 저평가 성장주·고수익 저평가·돈 잘 버는 회사 각 4, 1시간 캐시) + 투자 대가가 이번 분기에 산 종목
@@ -207,16 +214,21 @@ services/
   chatbot.py     — 규칙 기반 챗봇 (외부 AI 없음): route() 가 질문 키워드로 의도(종목 분석·매수/매도 후보·투자종목·관심종목·
                    테마·매집·시장·적중률·이벤트·도움말)를 고르고, 기존 데이터(AI 추천 _live·analyze_kr/us·portfolio/watchlist 분석·
                    prediction_log.review·events)를 조회해 정해진 마크다운 형식으로 답함. 종목은 종목마스터 정확 일치 우선
-  accumulation.py— 매집·바닥 다지기 탐지: 국내 전 종목(일반 주식, 스팩 제외) 일봉 200개로 점수(횡보25·변동성 축소15·OBV 매집20·
+  accumulation.py— 매집·바닥 다지기 탐지: 국내 전 종목(일반 주식, 스팩 제외) 일봉으로 점수 (바닥권은 200일 범위). 일봉은 약 3년(QUANT_CANDLES 750)을
+                   app/data/kr_daily.pkl 에 쌓아 두고 다음 날부터 최근 100개만 받아 붙임(merge_daily — 겹치는 날 종가가 다르면 = 수정주가 바뀜 → 그 종목만 전체 다시, 처음 한 번 실서버 20~30분),
+                   처음 결과가 1년 버전(quant.long)이 아니면 서버 시작 때 한 번 다시 스캔. 점수(횡보25·변동성 축소15·OBV 매집20·
                    거래량 꿈틀15·저점 상승10·바닥권15). 그날까지 데이터만 사용(score_frame). 제외: 20일 +25% 이상·거래대금 1억 미만·상장 120일 미만.
                    검증 = 과거 날짜별 점수 → 이후 20거래일 안 +20% 도달률을 점수 구간별로 전체 평균과 비교(lift).
                    하루 1회(scheduler accum_kr 16:30~, 결과 없으면 시작 2분 뒤), mark_background, 결과 app/data/accumulation.json
-  quant.py       — 퀀트 점수(국내 전 종목, Seeking Alpha 퀀트 등급·TipRanks 스마트 점수·IBD RS 참고): 요인 = 모멘텀 RS(1·3·6개월 0.2/0.4/0.4)·
-                   추세(50/120일선·200일 고저)·거래량 매집(50일 상승일/하락일 거래량)·안정성(60일 변동성 낮음)·고점 근접(200일 고점 대비),
+  quant.py       — 퀀트 점수(국내 전 종목, Seeking Alpha 퀀트 등급·TipRanks 스마트 점수·IBD RS 참고): factor_frame(long=True) = 화면 점수 (사용자 요청 2026-12-01 — 1년 수익률):
+                   모멘텀 RS(3·6·9·12개월 0.4/0.2/0.2/0.2)·추세(50/150/200일선·52주 고저)·거래량 매집(50일 상승일/하락일 거래량)·안정성(60일 변동성 낮음)·고점 근접(52주 고점 대비),
+                   상장 1년 미만은 점수 없음. 기본(long=False) = 예전 6개월 버전 — 일봉을 200개 안팎만 받는 AI 모의투자 시뮬레이션·대가 AI 필터가 씀.
+                   build 는 과거 날짜를 5거래일마다 1개만 씀(SAMPLE_STEP, 메모리), 학습·검증 사이 20거래일 비움은 거래일 기준, 응답에 history_days·validation.train_days/test_days.
                    같은 날 전 종목 백분위 → 요인 비중 = 날짜별 순위 상관(IC)이 양수인 만큼 (손으로 안 정함) → 종합 백분위·점수 1~10·등급 A+~F.
                    검증: 앞쪽 날짜로 비중을 정하고(20거래일 겹침 제거) 뒤쪽 날짜에서 점수 구간별 '20거래일 뒤 그날 전 종목 중간값을 이긴 비율'.
                    매집 스캔(accumulation.scan)이 같은 일봉으로 계산해 accumulation.json 의 quant 에 저장 (KIS 추가 호출 없음). 거래대금 1억 미만 제외.
-                   일봉 밖 요인 EXTRA_FACTORS(가치·수익성·수급, build(extra=)) — 20거래일 뒤 결과가 난 날짜가 MIN_EXTRA_DATES(15)↑ 쌓여야 IC 로 비중(그 전엔 0, 화면 '쌓는 중').
+                   일봉 밖 요인 EXTRA_FACTORS(가치·수익성·수급, build(extra=)) — 20거래일 뒤 결과가 난 날이 MIN_EXTRA_DATES(40거래일)↑ 쌓여야 IC 로 비중(그 전엔 0, 화면 '쌓는 중',
+                   쌓였는데 IC ≤ 0 이면 '과거에 안 맞음'). 과거 자료: 가치·수익성 = 네이버 연간 실적(약 2년 전부터), 수급 = 네이버 과거 수급(flow_history, 약 2년).
                    요인 원값은 app/data/quant_frames.pkl 에 저장 → accumulation.rebuild_quant() 가 재무·수급이 새로 오면 KIS 호출 없이 다시 계산
   market_regime.py — 시장 상태(CAN SLIM 'M'): 코스피·코스닥·S&P500·나스닥 yfinance 5년 일봉 → 50/200일선·200일선 기울기·분산일(25일 중 −0.2%↓+거래량↑)
                    → 상승 추세/상승 압박/하락 추세 + 상태별 20거래일 뒤 지수 성과 검증. 예측 확률엔 안 넣고 경고로만
@@ -286,7 +298,7 @@ api/routes/
   chat.py        — POST /chat ({messages:[{role,content}]} → 마지막 질문만 보고 {reply, tools, model:"규칙 기반"}), GET /chat/status
   themes.py      — GET /themes (테마 전체, SWR 60초), GET /themes/{no} (테마 종목), POST /themes/refresh, GET /themes/status
   accumulation.py— GET /accumulation (?min_score, 후보·검증·스캔 상태), POST /accumulation/scan (전 종목 다시 계산),
-                   GET /quant (?limit, 퀀트 점수 상위·요인 비중·검증 — 전 종목 점수표는 응답에 안 실음)
+                   GET /quant (?limit, 퀀트 점수 상위·요인 비중·검증·long·history_days + sources(과거 수급·재무 받는 중) — 전 종목 점수표는 응답에 안 실음)
   signals.py     — 투자 대가: GET /gurus (목록·따라 사기 검증·수집 상태) · /gurus/stocks?sort=holders|buyers|sellers · /gurus/{key} (보유 전체·변화, 없으면 404) · POST /gurus/refresh.
                    가치주 찾기: GET /value/screens · /value/{KR|US}/{조건} (국내 재무 없으면 items [] + message, 미국 Yahoo 실패 502).
                    수급: GET /flows/overview (lists·daily(시장 합계)·status) · GET /flows/stock/{종목} (종목 1개 날짜별 수량·금액·쌍끌이 — 안 쌓인 종목은 KIS 에서 바로(collect_one), 실패 502, 국내 아니면 404). GET /signals/status

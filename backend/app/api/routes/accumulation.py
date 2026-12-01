@@ -45,5 +45,11 @@ async def quant_result(limit: int = 100, min_score: int = 1, current_user: User 
         return {"quant": None, "error": r.get("quant_error"), "status": status, "base_date": r.get("base_date")}
     top = [{**t, "themes": themes.themes_of(t["symbol"])[:3], "accum": (r.get("scores") or {}).get(t["symbol"])}
            for t in q.get("top", []) if t["score"] >= min_score][:max(1, min(limit, 150))]
-    meta = {k: q.get(k) for k in ("date", "universe", "horizon_days", "weights", "ic", "useful", "validation", "factors")}
-    return {"quant": {**meta, "top": top}, "error": None, "status": status, "base_date": r.get("base_date")}
+    meta = {k: q.get(k) for k in ("date", "universe", "horizon_days", "weights", "ic", "useful", "validation", "factors",
+                                  "long", "history_from", "history_days", "sample_step")}
+    from app.services import flow_history, fundamentals
+    fh, fd = flow_history.status(), fundamentals.status()
+    # 일봉 밖 요인의 과거 자료를 받는 중인지 (네이버 과거 수급·연간 실적 — 처음 한 번 오래 걸림)
+    sources = {"flow_history": {k: fh.get(k) for k in ("running", "done", "total", "symbols", "message")},
+               "fundamentals": {k: fd.get(k) for k in ("running", "done", "total", "kr_symbols", "message")}}
+    return {"quant": {**meta, "top": top}, "error": None, "status": status, "base_date": r.get("base_date"), "sources": sources}

@@ -12,7 +12,11 @@
 검증 (validation): 같은 점수를 최근 몇 달의 각 날짜에 계산해 보고, 그 뒤 20거래일 안에 +20% 이상 오른 적이 있는지
 → 점수 구간별 적중률을 전체 평균(기준)과 비교. 점수가 높을수록 적중률이 기준보다 높아야 의미가 있음.
 
-데이터: KIS 국내 일봉 200개 (종목당 2~3회 호출). 전 종목 약 2,500개 → 실서버 7~10분, 모의서버는 1시간 이상.
+데이터: KIS 국내 일봉 약 3년(QUANT_CANDLES — 퀀트 1년 수익률·긴 검증용, 사용자 요청 2026-12-01).
+  app/data/kr_daily.pkl 에 쌓아 두고 다음 날부터는 최근 100개만 받아 붙임 (종목당 1~2회 호출).
+  겹치는 날 종가가 다르면(액면분할·증자로 수정주가가 바뀜) 그 종목만 처음부터 다시 받음.
+  처음 한 번은 종목당 약 8회 호출 → 전 종목 약 2,500개 실서버 20~30분, 모의서버는 몇 시간.
+  매집 점수의 '바닥권'은 예전처럼 200일 범위 (RANGE), 검증은 받은 기간 전체.
 백그라운드 우선순위(화면 요청에 양보)로 국내 장 마감 후 하루 1회 + 결과가 없거나 오래됐으면 서버 시작 후 실행.
 결과: app/data/accumulation.json
 """
@@ -28,7 +32,10 @@ from app.services import stock_master, quant
 
 _FILE = Path(__file__).resolve().parents[1] / "data" / "accumulation.json"
 _FRAMES = Path(__file__).resolve().parents[1] / "data" / "quant_frames.pkl"   # 퀀트 요인 원값 (재무·수급이 새로 들어오면 KIS 호출 없이 다시 계산)
-CANDLES = 200
+_DAILY = Path(__file__).resolve().parents[1] / "data" / "kr_daily.pkl"         # 일봉 저장 (다음 날은 새 봉만 받음)
+CANDLES = 200                       # 매집 점수 '바닥권' 범위 (일)
+QUANT_CANDLES = 750                 # 받아 두는 일봉 수 (약 3년 — 1년 수익률 + 검증 약 2년)
+RECENT = 100                        # 저장본이 있을 때 새로 받는 개수
 WINDOW, SHORT = 60, 20
 HIT_UP, HORIZON = 0.20, 20          # 20거래일 안에 +20% 도달 = 적중
 MAX_RET20, MIN_TV = 0.25, 1e8        # 이미 +25% 오른 종목, 거래대금 1억 미만 제외
@@ -69,7 +76,7 @@ def score_frame(candles: list) -> pd.DataFrame:
 
     out["저점 상승"] = np.where(l.rolling(SHORT).min() > l.shift(SHORT).rolling(SHORT).min(), 10, 0)
 
-    hi, lo = h.rolling(CANDLES, min_periods=120).max(), l.rolling(CANDLES, min_periods=120).min()
+    hi, lo = h.rolling(CANDLES, min_periods=120).max(), l.rolling(CANDLES, min_periods=120).min()   # 200일 범위
     pos = (c - lo) / (hi - lo).replace(0, np.nan)
     out["바닥권"] = np.select([pos <= 0.35, pos <= 0.5], [15, 8], 0)
 
@@ -154,6 +161,92 @@ def analyze_one(symbol: str, candles: list):
     return row, f
 
 
+# ---------------- 일봉 저장 (3년 치를 매번 받지 않게) ----------------
+
+_OHLCV = ("open", "high", "low", "close", "volume")
+
+
+def _pack(candles: list) -> dict:
+    """일봉 목록 → 작은 배열 (날짜 int32 YYYYMMDD, 가격·거래량 float32 — 3년 × 2,500종목도 약 45MB)"""
+    return {"d": np.array([int(str(c["date"])[:10].replace("-", "")) for c in candles], dtype=np.int32),
+            "x": np.array([[float(c.get(k) or 0) for k in _OHLCV] for c in candles], dtype=np.float32).reshape(-1, 5)}
+
+
+_DSTR: dict = {}
+
+
+def _dstr(d: int) -> str:
+    """YYYYMMDD → 'YYYY-MM-DD' (같은 문자열 객체를 같이 써서 메모리 절약)"""
+    s = _DSTR.get(d)
+    if s is None:
+        s = _DSTR[d] = f"{d // 10000:04d}-{d // 100 % 100:02d}-{d % 100:02d}"
+    return s
+
+
+def _unpack(p: dict) -> pd.DataFrame:
+    x = p["x"].astype(float)
+    return pd.DataFrame({"date": [_dstr(int(d)) for d in p["d"]], **{k: x[:, i] for i, k in enumerate(_OHLCV)}})
+
+
+def merge_daily(old: dict | None, new: list) -> dict | None:
+    """저장본 + 새로 받은 최근 일봉 → 합친 것. 이어 붙일 수 없으면 None (처음부터 다시 받아야 함):
+    저장본이 없음 · 새 봉과 겹치는 날이 없음(오래 꺼져 있었음) · 겹치는 날 종가가 다름(수정주가 바뀜 — 마지막 날은 장중 값일 수 있어 빼고 비교)"""
+    if not old or not len(old["d"]) or not new:
+        return None
+    nw = _pack(new)
+    common = np.intersect1d(old["d"][:-1], nw["d"])
+    if not len(common):
+        return None
+    oc = old["x"][np.searchsorted(old["d"], common), 3]
+    nc = nw["x"][np.searchsorted(nw["d"], common), 3]
+    if np.any(np.abs(oc - nc) > np.maximum(1.0, np.abs(nc) * 0.001)):
+        return None
+    keep = old["d"] < nw["d"][0]
+    d = np.concatenate([old["d"][keep], nw["d"]])[-QUANT_CANDLES:]
+    x = np.concatenate([old["x"][keep], nw["x"]])[-QUANT_CANDLES:]
+    return {"d": d, "x": x}
+
+
+def _load_daily() -> dict:
+    import pickle
+    try:
+        with open(_DAILY, "rb") as f:
+            return pickle.load(f)
+    except Exception:
+        return {}
+
+
+def _save_daily(daily: dict):
+    import pickle
+    try:
+        _DAILY.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _DAILY.with_suffix(".tmp")
+        with open(tmp, "wb") as f:
+            pickle.dump(daily, f, protocol=4)
+        tmp.replace(_DAILY)
+    except OSError as e:
+        print(f"[accumulation] 일봉 저장 실패: {e}")
+
+
+async def daily_candles(sym: str, daily: dict, counter: dict | None = None) -> pd.DataFrame:
+    """종목 일봉 약 3년 (저장본이 있으면 최근 RECENT 개만 KIS 에서 받아 붙임) → DataFrame. daily 를 고침"""
+    from app.services.kis_api import kis_client
+    old = daily.get(sym)
+    if old is not None:
+        new = (await kis_client.get_kr_chart(sym, RECENT))["candles"]
+        merged = merge_daily(old, new)
+        if merged is not None:
+            daily[sym] = merged
+            if counter is not None:
+                counter["recent"] = counter.get("recent", 0) + 1
+            return _unpack(merged)
+    full = (await kis_client.get_kr_chart(sym, QUANT_CANDLES))["candles"]
+    daily[sym] = _pack(full[-QUANT_CANDLES:])
+    if counter is not None:
+        counter["full"] = counter.get("full", 0) + 1
+    return _unpack(daily[sym])
+
+
 # ---------------- 전 종목 스캔 ----------------
 
 def universe() -> list:
@@ -163,7 +256,7 @@ def universe() -> list:
 
 async def scan(force: bool = False) -> dict:
     """국내 전 종목 매집 점수 계산 (백그라운드). 이미 실행 중이면 상태만 반환"""
-    from app.services.kis_api import kis_client, mark_background
+    from app.services.kis_api import mark_background
     if _status["running"]:
         return status()
     mark_background()   # 화면 요청보다 KIS 호출 순서를 뒤로
@@ -174,13 +267,16 @@ async def scan(force: bool = False) -> dict:
     qframes: dict = {}   # 퀀트 점수용 요인 (같은 일봉으로 계산 — KIS 추가 호출 없음)
     sem = asyncio.Semaphore(4)
     loop = asyncio.get_event_loop()
+    daily = await loop.run_in_executor(None, _load_daily)
+    daily = {s: v for s, v in daily.items() if s in set(syms)}       # 상장 폐지 등 빠진 종목 정리
+    fetched: dict = {}
 
     async def one(sym):
         async with sem:
             try:
-                chart = await kis_client.get_kr_chart(sym, CANDLES)
-                row, f = await loop.run_in_executor(None, analyze_one, sym, chart["candles"])
-                qframes[sym] = await loop.run_in_executor(None, quant.factor_frame, chart["candles"])
+                cs = await daily_candles(sym, daily, fetched)
+                row, f = await loop.run_in_executor(None, analyze_one, sym, cs)
+                qframes[sym] = await loop.run_in_executor(None, lambda: quant.factor_frame(cs, long=True))
                 if f is not None:
                     _add_val(val, f)
                 if row:
@@ -192,9 +288,13 @@ async def scan(force: bool = False) -> dict:
                     _status["error_samples"].append(f"{sym}: {str(e)[:120]}")
             finally:
                 _status["done"] += 1
+                if _status["done"] % 500 == 0:      # 처음 3년 치를 받는 중 서버가 꺼져도 받은 만큼은 남게
+                    await loop.run_in_executor(None, _save_daily, dict(daily))
 
     try:
         await asyncio.gather(*[one(s) for s in syms])
+        await loop.run_in_executor(None, _save_daily, daily)
+        _status["fetched"] = dict(fetched)
         if not rows:
             raise RuntimeError("계산된 종목이 없음 — " + " / ".join(_status["error_samples"][:2]))
         dates = pd.Series([r["date"] for r in rows])
@@ -203,7 +303,7 @@ async def scan(force: bool = False) -> dict:
             "base_date": dates.mode().iloc[0], "finished_at": datetime.now().isoformat(timespec="seconds"),
             "universe": len(syms), "scanned": len(rows), "errors": _status["errors"],
             "error_samples": _status["error_samples"],
-            "candidates": cands[:200], "scores": scores, "validation": _finish_val(val),
+            "candidates": cands[:200], "scores": scores, "validation": _finish_val(val), "fetched": dict(fetched),
             "rules": {"hit_up_pct": int(HIT_UP * 100), "horizon_days": HORIZON, "max_ret20_pct": int(MAX_RET20 * 100),
                       "min_tv_eok": MIN_TV / 1e8},
         }
@@ -244,12 +344,13 @@ def load_frames() -> dict | None:
 
 
 def _extra(frames: dict):
-    """일봉 밖 퀀트 요인 (재무 → 가치·수익성, 수급) — 실패해도 일봉 요인만으로 계산"""
+    """일봉 밖 퀀트 요인 (재무 → 가치·수익성, 수급) — 실패해도 일봉 요인만으로 계산. 퀀트가 쓰는 날짜(5거래일마다)만"""
     from app.services import fundamentals, flows
+    keep = quant.sample_dates(quant.all_dates(frames))
     parts = []
     for fn in (fundamentals.kr_factor_frame, flows.factor_frame):
         try:
-            x = fn(frames)
+            x = fn(frames, keep=keep)
             if x is not None and not x.empty:
                 parts.append(x)
         except Exception as e:
@@ -343,11 +444,18 @@ def stale() -> bool:
     return not r or r.get("base_date", "") < last_session_date("KR").isoformat()
 
 
+def needs_long_ok(r: dict) -> bool:
+    """결과가 1년 수익률 버전으로 계산됐는지 (퀀트 계산이 실패한 결과는 그대로 둠 — 다시 스캔해도 같음)"""
+    q = r.get("quant")
+    return q is None or bool(q.get("long"))
+
+
 async def startup():
     """서버 시작 후 결과가 없거나 오래됐으면 2분 뒤 스캔 (장중에는 어제 결과로 충분하므로 결과가 아예 없을 때만)"""
     from app.services.market_calendar import is_market_open
     await asyncio.sleep(120)
     r = result()
     # 퀀트 점수가 없거나 요인 원값 파일이 없는 예전 결과도 다시 계산 (업데이트 직후 한 번)
-    if r is None or "quant" not in r or not _FRAMES.exists() or (stale() and not is_market_open("KR")):
+    # 1년 수익률 버전(long) 전의 결과도 한 번 다시 (2026-12-01 — 처음엔 일봉 3년 치를 받아서 실서버 20~30분)
+    if r is None or "quant" not in r or not _FRAMES.exists() or not needs_long_ok(r) or (stale() and not is_market_open("KR")):
         await scan()

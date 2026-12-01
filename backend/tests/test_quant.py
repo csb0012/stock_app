@@ -122,7 +122,7 @@ def test_scan_stores_quant_and_api(monkeypatch, tmp_path):
     monkeypatch.setattr(themes, "themes_of", lambda s: [])
 
     async def fake_chart(sym, count):
-        return {"candles": candles(walk(200, 0.0005 * (int(sym) % 5 - 2), int(sym)))}
+        return {"candles": candles(walk(320, 0.0005 * (int(sym) % 5 - 2), int(sym)))}
     monkeypatch.setattr(kis_api.kis_client, "get_kr_chart", fake_chart)
     run(accumulation.scan())
     r = accumulation.result()
@@ -137,6 +137,13 @@ def test_scan_stores_quant_and_api(monkeypatch, tmp_path):
     body = TestClient(app).get("/api/quant?limit=5").json()
     assert len(body["quant"]["top"]) == 5 and body["quant"]["validation"]["buckets"]
     assert "scores" not in body["quant"]                               # 전 종목 점수는 응답에 안 실음 (크기)
+    # 1년 수익률 버전 (일봉 320개 → 점수가 있는 날 68일) · 과거 자료 받기 상태
+    assert body["quant"]["long"] is True and body["quant"]["history_days"] == 320 - quant.MIN_ROWS_LONG + 1
+    assert body["quant"]["sample_step"] == quant.SAMPLE_STEP and "12개월" in body["quant"]["factors"][0]["about"]
+    assert set(body["sources"]) == {"flow_history", "fundamentals"} and body["sources"]["flow_history"]["running"] is False
+    assert r["fetched"] == {"full": 60}                                # 처음엔 종목마다 전체 일봉
+    run(accumulation.scan())
+    assert accumulation.result()["fetched"] == {"recent": 60}          # 다음엔 새 봉만
 
     # 퀀트 계산이 터져도 매집 결과는 저장
     def boom(*a, **k):
@@ -161,10 +168,10 @@ def test_rebuild_quant_from_saved_frames(monkeypatch, tmp_path):
     monkeypatch.setattr(accumulation, "_FRAMES", tmp_path / "quant_frames.pkl")
     monkeypatch.setattr(accumulation, "_result", None)
     monkeypatch.setattr(flows, "_mem", {})
-    monkeypatch.setattr(fundamentals, "kr_factor_frame", lambda frames: None)
+    monkeypatch.setattr(fundamentals, "kr_factor_frame", lambda frames, keep=None: None)
 
     async def fake_chart(sym, count):
-        return {"candles": candles(walk(200, 0.0003 * (int(sym) % 3 - 1), int(sym) + 7))}
+        return {"candles": candles(walk(320, 0.0003 * (int(sym) % 3 - 1), int(sym) + 7))}
     monkeypatch.setattr(kis_api.kis_client, "get_kr_chart", fake_chart)
     run(accumulation.scan())
     assert (tmp_path / "quant_frames.pkl").exists()
@@ -174,7 +181,7 @@ def test_rebuild_quant_from_saved_frames(monkeypatch, tmp_path):
         raise AssertionError("다시 계산할 때 KIS 를 부르면 안 됨")
     monkeypatch.setattr(kis_api.kis_client, "get_kr_chart", no_kis)
 
-    def fake_value(frames):
+    def fake_value(frames, keep=None):
         rows = [{"date": d, "symbol": s, "value": float(i), "quality": None}
                 for i, (s, f) in enumerate(frames.items()) for d in f["date"]]
         return pd.DataFrame(rows)
