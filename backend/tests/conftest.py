@@ -27,6 +27,9 @@ def _no_external_security_calls(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "ntfy_topic", "")      # PC 의 .env 에 NTFY_TOPIC 이 있어도 테스트가 진짜 휴대폰 알림을 보내지 않게
     monkeypatch.setattr(settings, "invite_only", False)
     monkeypatch.setattr(settings, "require_totp", False)
+    # 퀀트 과거 기록은 퀀트 계산(accumulation._quant_sync)마다 저장됨 — 테스트가 실제 app/data 에 쓰지 않게
+    from app.services import accumulation
+    monkeypatch.setattr(accumulation, "_QHIST", tmp_path / "quant_hist.pkl")
     # 한국은행 홈페이지·Google 뉴스는 테스트에서 실제로 부르지 않음 (필요한 테스트가 직접 가짜로 바꿈)
     from app.services import bok, news
 

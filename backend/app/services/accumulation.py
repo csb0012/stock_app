@@ -33,6 +33,7 @@ from app.services import stock_master, quant
 _FILE = Path(__file__).resolve().parents[1] / "data" / "accumulation.json"
 _FRAMES = Path(__file__).resolve().parents[1] / "data" / "quant_frames.pkl"   # 퀀트 요인 원값 (재무·수급이 새로 들어오면 KIS 호출 없이 다시 계산)
 _DAILY = Path(__file__).resolve().parents[1] / "data" / "kr_daily.pkl"         # 일봉 저장 (다음 날은 새 봉만 받음)
+_QHIST = Path(__file__).resolve().parents[1] / "data" / "quant_hist.pkl"        # 퀀트 종합 백분위 과거 기록 (AI 판단 학습형 비중용)
 CANDLES = 200                       # 매집 점수 '바닥권' 범위 (일)
 QUANT_CANDLES = 750                 # 받아 두는 일봉 수 (약 3년 — 1년 수익률 + 검증 약 2년)
 RECENT = 100                        # 저장본이 있을 때 새로 받는 개수
@@ -363,9 +364,43 @@ def _extra(frames: dict):
     return out
 
 
+_qhist: dict = {"mtime": None, "data": None}
+
+
+def _save_qhist(h: dict | None):
+    import pickle
+    if not h:
+        return
+    try:
+        tmp = _QHIST.with_suffix(".tmp")
+        with open(tmp, "wb") as f:
+            pickle.dump(h, f, protocol=4)
+        tmp.replace(_QHIST)
+    except OSError as e:
+        print(f"[accumulation] 퀀트 과거 기록 저장 실패: {e}")
+
+
+def quant_history() -> dict:
+    """{날짜: {종목: 종합 백분위}} — 퀀트 점수와 같은 방식으로 과거 날짜를 매긴 것 (quant.history). 없으면 {}"""
+    import pickle
+    try:
+        mt = _QHIST.stat().st_mtime
+    except OSError:
+        return {}
+    if _qhist["mtime"] != mt:
+        try:
+            with open(_QHIST, "rb") as f:
+                _qhist.update(mtime=mt, data=pickle.load(f))
+        except Exception:
+            _qhist.update(mtime=mt, data={})
+    return _qhist["data"] or {}
+
+
 def _quant_sync(frames: dict) -> dict:
     names = {s: (stock_master.get("KR", s) or {}).get("name", s) for s in frames}
     q = quant.build(frames, names, _extra(frames))
+    if q is not None:
+        _save_qhist(q.pop("history", None))    # 결과 JSON(화면 응답)에는 안 실음 — 크기
     out = {"quant": q, "quant_built_at": datetime.now().isoformat(timespec="seconds")}
     if q is None:
         out["quant_error"] = "퀀트 점수를 계산할 종목이 없음 (거래대금·데이터 기간 부족)"

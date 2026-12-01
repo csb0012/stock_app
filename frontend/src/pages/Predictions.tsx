@@ -353,8 +353,10 @@ export default function Predictions() {
 
 const VARIANT_LABEL: Record<string, string> = {
   US: "미국",
+  KRFV: "국내 · 장 시작 전 + 수급 + 가치·수익성(PER·PBR·ROE)",
   KRF: "국내 · 장 시작 전 + 외국인·기관 수급",
   KR: "국내 · 장 시작 전 (간밤 미국장 반영)",
+  KRFV_base: "국내 · 장중/장 마감 후 + 수급 + 가치·수익성(PER·PBR·ROE)",
   KRF_base: "국내 · 장중/장 마감 후 + 외국인·기관 수급",
   KR_base: "국내 · 장중/장 마감 후",
 };
@@ -404,7 +406,8 @@ function MethodCard({ methods, model, flows }: { methods: any[]; model: any; flo
       )}
       {model && (
         <div style={{ marginTop: 14, borderTop: "1px solid var(--border)", paddingTop: 10, display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
-          <p style={{ color: "var(--text-muted)" }}>실시간 화면에 쓰는 방식 — ① 결합(모델+규칙을 백테스트 성적만큼 섞고 보정: 방향 50% 초과 + 판정이 50%·규칙보다 좋을 때) → ② 모델 단독(우연 수준을 넘을 때) → ③ 규칙 점수</p>
+          <p style={{ color: "var(--text-muted)" }}>실시간 화면에 쓰는 방식 — ① 결합(모델+규칙을 백테스트 성적만큼 섞고 보정: 방향 50% 초과 + 판정이 50%·규칙보다 좋을 때) → ② 모델 단독(우연 수준을 넘을 때) → ③ 규칙 점수.
+            여러 변형이 통과하면 그때 특징값이 다 있는 것 중 검증 판정 적중률이 가장 높은 것 (수급은 전날까지 · 실적은 공시 기한 뒤부터)</p>
           {Object.keys(VARIANT_LABEL).map((v) => {
             const m = model[v];
             const mode = !m ? "학습 전" : m.stack_usable ? "결합 사용 중" : m.adopted ? "모델 사용 중" : "미사용 (규칙 점수)";
@@ -424,7 +427,7 @@ function MethodCard({ methods, model, flows }: { methods: any[]; model: any; flo
                   ) : (
                     <span style={{ color: "var(--text-muted)", marginLeft: 6 }}>
                       {v.startsWith("KRF")
-                        ? `수급 데이터가 쌓이면 학습 (KIS 는 최근 30일만 줘서 매일 저녁 쌓는 중 · 현재 ${flows?.rows?.toLocaleString() ?? 0}건, 학습에 약 800건 이상 + 검증 기간 필요 → 약 2~3개월)`
+                        ? `수급 과거 기록(네이버 약 2년 + KIS 매일 ${flows?.rows?.toLocaleString() ?? 0}건)이 받아지면 다음 백테스트 때 학습`
                         : "백테스트가 끝나면 학습됩니다"}
                     </span>
                   )}

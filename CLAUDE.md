@@ -171,8 +171,9 @@ services/
                    국내 일봉 800개·미국/지수 yfinance 5y. 미래 데이터를 쓰지 않는 것이 핵심 규칙
   ml_model.py    — 학습 모델(numpy 로지스틱 회귀): feature_frame(특징값), walk_forward, adoption(채택 조건), live_predict(실시간),
                    stack_fit/stack_usable(모델+규칙 결합·보정, 시간순 구간 검증). 실시간 우선순위: 결합 → 모델 단독 → 규칙
-                   변형 US / KR(간밤 미국장 반영, 미국장 마감 후에만) / KR_base / KRF·KRF_base(+외국인·기관 수급).
-                   실시간은 검증 통과 + 오늘 특징값이 다 있는 첫 변형(수급 포함 우선). 결과 app/data/model_*.json (gitignore)
+                   변형 US / KR(간밤 미국장 반영, 미국장 마감 후에만) / KR_base / KRF·KRF_base(+외국인·기관 수급) / KRFV·KRFV_base(+수급 + 가치·수익성 E/P·B/P·ROE).
+                   수급 = **전날까지**(확정치가 저녁) · flows.model_series(KIS 우선 + 네이버 과거 약 2년), 실적 = fund_frame(그날 알려진 것만, fundamentals.factor_rows).
+                   실시간·백테스트 기록 모두 best() = 검증 통과 + 그때 특징값이 다 있는 변형 중 **검증 판정 적중률 1위** (예전: 수급 포함 우선 고정 순서). 결과 app/data/model_*.json (gitignore)
   scheduler.py   — 자동 예측 기록: 국내 장 시작 전(08:20~)·장 마감 후(15:40~), 미국 장 마감 후(16:10~ ET), 국내 수급 수집(18:10~)
                    + AI 추천 기본 데이터 14분마다 미리 계산 + 이벤트 일정 6시간마다 갱신
   flows.py       — 국내 외국인·기관·개인 일별 순매수 (KIS FHKST01010900, 최근 30일만 줘서 investor_flow 테이블에 매일 쌓음, 100종목씩 묶어 저장).
@@ -229,7 +230,9 @@ services/
                    매집 스캔(accumulation.scan)이 같은 일봉으로 계산해 accumulation.json 의 quant 에 저장 (KIS 추가 호출 없음). 거래대금 1억 미만 제외.
                    일봉 밖 요인 EXTRA_FACTORS(가치·수익성·수급, build(extra=)) — 20거래일 뒤 결과가 난 날이 MIN_EXTRA_DATES(40거래일)↑ 쌓여야 IC 로 비중(그 전엔 0, 화면 '쌓는 중',
                    쌓였는데 IC ≤ 0 이면 '과거에 안 맞음'). 과거 자료: 가치·수익성 = 네이버 연간 실적(약 2년 전부터), 수급 = 네이버 과거 수급(flow_history, 약 2년).
-                   요인 원값은 app/data/quant_frames.pkl 에 저장 → accumulation.rebuild_quant() 가 재무·수급이 새로 오면 KIS 호출 없이 다시 계산
+                   요인 원값은 app/data/quant_frames.pkl 에 저장 → accumulation.rebuild_quant() 가 재무·수급이 새로 오면 KIS 호출 없이 다시 계산.
+                   history() = 최근 표본 32개 날짜(약 160거래일)의 종합 백분위, 날짜마다 그날까지 결과가 난 날짜로 정한 비중 → app/data/quant_hist.pkl
+                   (accumulation.quant_history — AI 판단 학습형 비중이 과거를 '오늘 쓰는 퀀트 점수'로 채점하려고, 결과 JSON 엔 안 실음)
   market_regime.py — 시장 상태(CAN SLIM 'M'): 코스피·코스닥·S&P500·나스닥 yfinance 5년 일봉 → 50/200일선·200일선 기울기·분산일(25일 중 −0.2%↓+거래량↑)
                    → 상승 추세/상승 압박/하락 추세 + 상태별 20거래일 뒤 지수 성과 검증. 예측 확률엔 안 넣고 경고로만
   themes.py      — 테마별 종목: 네이버 증권 모바일 API(m.stock.naver.com/api/stocks/theme, JSON) → 하루 1회 app/data/themes.json
@@ -461,8 +464,13 @@ Vite가 `/api` → `localhost:8000` 프록시 (`vite.config.ts`, Docker 에선 `
    후보에 넣는 것만이고 사고팔지는 아래 AI 점수가 정함.
 2. **AI 점수** (`paper_engine.WEIGHTS`) = 상승확률 45% + 퀀트 종합 백분위 35% + 매집 20%(40점 초과분).
    - 상승확률: 실시간은 AI 추천 확률(학습 모델이 채택돼 있으면 모델+규칙 결합 → 아니면 규칙 점수, 지표 비중은 `factor_weights`).
-   - 퀀트: `accumulation.json` 의 1년 버전 점수(아래). 과거 시뮬레이션만 예전 6개월 버전으로 직접 계산.
+   - 상승확률의 학습 모델 변형에 외국인·기관 수급(전날까지, 네이버 과거 2년 + KIS)·가치·수익성(E/P·B/P·ROE) 포함 (`KRF*`·`KRFV*`, 2026-12-01) —
+     검증을 통과한 변형 중 판정 적중률 1위만 씀(`ml_model.best`), 통과 못 하면 안 씀.
+   - 퀀트: `accumulation.json` 의 1년 버전 점수(아래, 가치·수익성·수급 요인 포함 — IC 양수만큼). 국내는 전 종목 점수가 없는 종목 = 퀀트 중립(`_full_quant_only`).
+     과거 시뮬레이션만 예전 6개월 버전으로 직접 계산.
    - 학습형 비중(`adaptive`, 기본 켬): 세 신호 비중을 최근 120거래일 IC 로 20거래일마다 + 고정 비중과 반반.
+     과거 채점은 **오늘 쓰는 신호와 같은 것**으로 (`paper_engine.align_past`, 2026-12-01): 확률 = 백테스트에 저장된 walk-forward AI 확률, 퀀트(국내) = `quant_hist.pkl`.
+     기록이 모자라면 예전 방식(규칙 점수 확률·후보끼리 가격 요인 퀀트). 판단 기록 메모에 '과거 채점: …' 으로 표시.
    - 감점: 국내 '개인만 순매수' −5 (`flows.retail_check` 과거 검증 통과 때만 — 아직 데이터가 짧아 대개 꺼짐).
 3. **매수 조건** (`paper_engine.PARAMS` 기본값): AI 점수 ≥ 60 · 상승확률 ≥ 55% · 50일선 위(`trend_filter`) · 최대 5종목.
    시장 상태(`market_regime`)로 주식 비중 상한 100/60/30%, 다음 거래일 이벤트(FOMC·주요 지표·옵션 만기·금통위)면 새 매수 절반.
@@ -493,6 +501,7 @@ Vite가 `/api` → `localhost:8000` 프록시 (`vite.config.ts`, Docker 에선 `
 - 판단은 `papertrade.analyze_live` 한 곳에 넣으면 AI 모의투자·KIS 국내·미국이 같이 바뀜. 장중 판단(`intraday=True`)도 같은 함수.
 - 바꾼 뒤: 기능별 단위 테스트 → `bash scripts/check.sh` → 실제 `app.main` 확인 → PROGRESS.md `검증:` 줄(+ "AI 모의투자·KIS 판단 반영: 함/안 함") → push.
 - 다음 후보(아직 안 함): 네이버 과거 수급 2년으로 `flows.retail_check`(개인만 순매수 감점)·쌍끌이 효과를 바로 검증 — 지금은 KIS 로 쌓인 날짜만 씀.
+  미국 종목은 과거 재무(그날 알려진 PER·PBR)가 없어 상승확률·퀀트에 가치 요인이 없음 (Yahoo 는 현재 값만 — 검증 불가라 안 넣음).
   실서버 미검증 목록은 PROGRESS.md '알려진 이슈'.
 
 ## 작업 기록 규칙

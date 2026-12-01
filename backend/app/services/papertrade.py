@@ -478,6 +478,46 @@ async def _intraday_stocks(market: str, items: list) -> tuple:
     return out, errors
 
 
+async def _past_probs(market: str, symbols, since: str) -> dict:
+    """{(기준일, 종목): 확률} — 백테스트에 저장된 walk-forward AI 확률 (학습형 비중을 오늘과 같은 신호로 매기려고)"""
+    from app.models.prediction import BacktestLog
+    syms, out = list(symbols), {}
+    async with AsyncSessionLocal() as db:
+        for i in range(0, len(syms), 400):    # SQLite 변수 개수 한도
+            rows = (await db.execute(select(BacktestLog.symbol, BacktestLog.base_date, BacktestLog.probability).where(
+                BacktestLog.market == market, BacktestLog.base_date >= since,
+                BacktestLog.symbol.in_(syms[i:i + 400])))).all()
+            out.update({(d, sym): p for sym, d, p in rows if p is not None})
+    return out
+
+
+async def _adaptive(market: str, stocks: dict, feats: dict, last: str, since: str) -> dict | None:
+    """학습형 비중 — 과거 행을 오늘 쓰는 신호(AI 확률·전 종목 퀀트)로 맞춘 뒤(pe.align_past) 계산"""
+    from app.services import accumulation
+    try:
+        pp = await _past_probs(market, stocks.keys(), since)
+    except Exception as e:   # noqa: BLE001 — 백테스트 기록을 못 읽으면 원래 값으로
+        print(f"[paper] 백테스트 확률 읽기 실패: {e}")
+        pp = {}
+    qh = accumulation.quant_history() if market == "KR" else {}
+    af, info = pe.align_past(feats, last, pp, qh)
+    aw = await asyncio.to_thread(pe.adaptive_weights, af, pe.forward_labels(stocks), last)
+    if aw:
+        aw["basis"] = info
+    return aw
+
+
+def _full_quant_only(market: str, rows: dict, overrides: dict):
+    """국내: 전 종목 퀀트 점수가 있으면 그 점수가 없는 종목(거래대금 1억 미만·상장 1년 미만)은 퀀트 중립 —
+    후보끼리 가격 요인만으로 낸 값(검증 안 된 다른 점수)을 섞지 않음. 학습형 비중의 과거 채점과 같은 기준"""
+    from app.services import accumulation
+    if market != "KR" or not ((accumulation.result() or {}).get("quant") or {}).get("scores"):
+        return
+    for sym, row in rows.items():
+        if (overrides.get(sym) or {}).get("quant") is None:
+            row["quant"], row["grade"] = None, None
+
+
 async def _intraday_aw(market: str, stocks: dict, day: str) -> dict | None:
     """장중 판단의 학습형 비중 — 확정된 일봉(오늘 봉 뺌)으로 하루 한 번 계산해 둠"""
     c = _intra
@@ -486,7 +526,7 @@ async def _intraday_aw(market: str, stocks: dict, day: str) -> dict | None:
         last_closed = max(v["candles"][-1]["date"][:10] for v in hist.values())
         ff = (date.fromisoformat(last_closed) - timedelta(days=200)).isoformat()
         feats = await asyncio.to_thread(pe.build_features, hist, market, ff)
-        c["aw"] = await asyncio.to_thread(pe.adaptive_weights, feats, pe.forward_labels(hist), day)
+        c["aw"] = await _adaptive(market, hist, feats, day, ff)
         c["aw_done"] = True
     return c["aw"]
 
@@ -547,9 +587,10 @@ async def analyze_live(market: str, user_id: int, positions: dict, params: dict,
         # 학습형 비중: 최근 약 140거래일 점수와 그 뒤 결과로 (오늘 판단엔 오늘까지 확정된 결과만)
         feat_from = (date.fromisoformat(last) - timedelta(days=200)).isoformat() if adaptive else last
         feats = await asyncio.to_thread(pe.build_features, stocks, market, feat_from, probs, overrides)
-        aw = (await asyncio.to_thread(pe.adaptive_weights, feats, pe.forward_labels(stocks), last)) if adaptive else None
+        aw = (await _adaptive(market, stocks, feats, last, feat_from)) if adaptive else None
         index = _closed_only(market, await fetch_index(market, "2y"))
     rows = feats.get(last) or {}
+    _full_quant_only(market, rows, overrides)
     pe.rescore(rows, aw["weights"] if aw else pe.WEIGHTS)
     apply_signals(rows, overrides)
     regime = pe.regime_on(pe.regime_map(index), last)

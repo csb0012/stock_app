@@ -4,6 +4,8 @@
 import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import * as F from "./fixtures.mjs";
 import * as PF from "./paper_fixtures.mjs";
 import * as KF from "./kis_fixtures.mjs";
@@ -639,6 +641,20 @@ async function run() {
     expect(t.includes("실시간 예측에 사용 중") && t.includes("×0.3") && t.includes("RSI") && /원래 \d+(\.\d)?% → 조정 \d+(\.\d)?%/.test(t), `국내 비중: ${t}`);
     const us = await page.getByTestId("fw-US").innerText();
     expect(us.includes("원래 비중 사용") && us.includes("줄일 지표 없음") && !us.includes("×0.3"), `미국 비중: ${us}`);
+  });
+
+  await test("예측 검증: 학습 모델 변형에 수급 + 가치·수익성(PER·PBR·ROE) 변형 · 고르는 규칙", { api: makeApi({
+    "GET /api/predictions/review": { ...RF.REVIEW, model: { ...RF.REVIEW.model, KRFV_base: { n: 52000, trained_until: "2026-11-30",
+      adopted: false, adopt_reason: "방향 적중률 50.6%가 우연 수준을 못 넘음", stack_usable: true, stack_reason: "결합 방향 52.1%·판정 55.0%",
+      walk_forward: {}, rules: {}, stack_eval: {} }, KRFV: null } },
+    "GET /api/predictions/backtest/status": RF.BACKTEST_STATUS }) }, async (page) => {
+    await page.goto(`${BASE}/predictions`);
+    await page.getByText("국내 · 장중/장 마감 후 + 수급 + 가치·수익성(PER·PBR·ROE)").waitFor();
+    const body = await page.locator("body").innerText();
+    expect(body.includes("국내 · 장 시작 전 + 수급 + 가치·수익성(PER·PBR·ROE)"), "장 시작 전 가치 변형 줄 없음");
+    expect(body.includes("결합 사용 중") && body.includes("결합 방향 52.1%·판정 55.0%"), "새 변형 사용 상태 안 보임");
+    expect(body.includes("검증 판정 적중률이 가장 높은 것") && body.includes("수급은 전날까지"), "변형 고르는 규칙 안내 없음");
+    expect(body.includes("수급 과거 기록(네이버 약 2년"), "수급 변형 학습 전 안내가 예전 문구");
   });
 
   await test("관심종목 미국: KIS 현재가면 표시 없음 · KIS 실패로 Yahoo 가격이면 'Yahoo·지연 가능' 표시", { api: makeApi({
@@ -1641,8 +1657,10 @@ async function waitServer(url, ms = 20000) {
   throw new Error(`미리보기 서버가 안 뜸: ${url}`);
 }
 
-const server = spawn("npx", ["vite", "preview", "--port", String(PORT), "--strictPort", "--host", "127.0.0.1"],
-  { cwd: new URL("..", import.meta.url).pathname, stdio: "ignore" });
+// node 로 vite 를 직접 실행 (Windows 에서 spawn("npx") 는 ENOENT, URL.pathname 은 /C:/... 라 cwd 로 못 씀)
+const root = fileURLToPath(new URL("..", import.meta.url));
+const server = spawn(process.execPath, [join(root, "node_modules", "vite", "bin", "vite.js"), "preview", "--port", String(PORT),
+  "--strictPort", "--host", "127.0.0.1"], { cwd: root, stdio: "ignore" });
 try {
   await waitServer(`${BASE}/`);
   browser = await chromium.launch();

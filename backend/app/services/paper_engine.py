@@ -254,6 +254,47 @@ def adaptive_weights(feats: dict, labels: dict, day: str) -> dict | None:
     return {"weights": w, "ic": {k: round(v, 3) for k, v in ic.items()}, "dates": len(usable), "fallback": tot <= 0}
 
 
+QHIST_GAP = 10               # 퀀트 과거 기록은 그 날짜 이전 가장 가까운 기록일이 이 일수(달력) 안일 때만 씀
+
+
+def align_past(feats: dict, last: str, past_prob: dict | None, qhist: dict | None) -> tuple:
+    """학습형 비중(adaptive_weights)을 매길 과거 행을 '오늘 판단에 쓰는 신호'와 같은 것으로 맞춤 → (새 feats, 설명).
+    2026-12-01 전엔 과거는 규칙 점수 확률·후보끼리 가격 요인만의 퀀트로 채점하고, 오늘은 학습 모델 확률·전 종목 퀀트(가치·수익성·수급 포함)를
+    써서 '맞은 정도'를 다른 신호로 재고 있었음.
+    - past_prob {(기준일, 종목): 확률} = 백테스트에 저장된 walk-forward AI 확률(그날까지 데이터로 학습한 모델). 이게 있는 종목만 그 날짜에 남김.
+      쓸 수 있는 날짜(종목 5개↑)가 ADAPT_MIN_DATES 보다 적으면 원래 값(규칙 점수 확률)
+    - qhist {날짜: {종목: 백분위}} = 전 종목 퀀트 과거 기록(quant.history, 그날까지 결과로 정한 비중). 그 날 이전 가장 가까운 기록일(QHIST_GAP 일 안),
+      기록에 없는 종목은 퀀트 없음(중립). qhist 가 비었으면 원래 값
+    오늘(last) 행은 바꾸지 않음. 미래 데이터: past_prob·qhist 모두 그 날짜 이전 정보로 만든 값"""
+    past = [d for d in sorted(feats) if d < last]
+    pp = past_prob or {}
+    use_prob = sum(1 for d in past if sum((d, s) in pp for s in feats[d]) >= 5) >= ADAPT_MIN_DATES
+    qd = sorted(qhist or {})
+    out = {}
+    for d in past:
+        h = None
+        if qd:
+            i = np.searchsorted(qd, d, side="right") - 1
+            if i >= 0 and (date.fromisoformat(d) - date.fromisoformat(qd[i])).days <= QHIST_GAP:
+                h = qd[i]
+        rows = {}
+        for sym, r in feats[d].items():
+            r2 = dict(r)
+            if use_prob:
+                if (d, sym) not in pp:
+                    continue
+                r2["prob"] = int(pp[(d, sym)])
+            if qd:
+                q = qhist[h].get(sym) if h else None
+                r2["quant"], r2["grade"] = q, (quant.grade(q) if q is not None else None)
+            rows[sym] = r2
+        out[d] = rows
+    if last in feats:
+        out[last] = feats[last]
+    info = {"prob": "AI 확률(백테스트)" if use_prob else "규칙 점수 확률", "quant": "전 종목 퀀트" if qd else "후보 종목 가격 요인"}
+    return out, info
+
+
 def rescore(rows: dict, weights: dict):
     for r in rows.values():
         r["score"] = ai_score(r["prob"], r["quant"], r["accum"], r["accum_ok"], weights)
@@ -264,7 +305,9 @@ def weights_text(aw: dict | None) -> str:
         return "고정 비중 (학습할 과거 결과 부족)"
     w = aw["weights"]
     base = f"확률 {w['prob'] * 100:.0f}% · 퀀트 {w['quant'] * 100:.0f}% · 매집 {w['accum'] * 100:.0f}%"
-    return ("고정 비중 (최근 세 신호 모두 결과와 반대·무관)" if aw["fallback"] else f"학습형 비중 {base}") + f" (최근 {aw['dates']}일 기준)"
+    basis = aw.get("basis")
+    return (("고정 비중 (최근 세 신호 모두 결과와 반대·무관)" if aw["fallback"] else f"학습형 비중 {base}") + f" (최근 {aw['dates']}일 기준"
+            + (f" · 과거 채점: {basis['prob']}·{basis['quant']}" if basis else "") + ")")
 
 
 def _prob_series(candles: list, from_date: str, to_date: str = "9999") -> dict:

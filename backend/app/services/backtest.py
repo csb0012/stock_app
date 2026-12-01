@@ -111,8 +111,10 @@ def _model_stage(stocks: list, data: dict, idx: dict, cutoff: str) -> dict:
         own = idx.get(ml_model.IDX_TICKERS[index_key(st["market"], st["symbol"])])
         spx = idx.get(ml_model.IDX_TICKERS["US"]) if st["market"] == "KR" else None
         ndx = idx.get(ml_model.IDX_TICKERS["NDX"]) if st["market"] == "KR" else None
-        fl = flow_store.series(st["symbol"]) if st["market"] == "KR" else None
-        s = ml_model.samples(d["candles"], ml_model.feature_frame(d["candles"], own, spx, ndx, fl))
+        kr = st["market"] == "KR"
+        fl = flow_store.model_series(st["symbol"]) if kr else None          # KIS + 네이버 과거 수급
+        fd = ml_model.fund_frame(st["symbol"], d["candles"]) if kr else None   # 그날 알려진 실적
+        s = ml_model.samples(d["candles"], ml_model.feature_frame(d["candles"], own, spx, ndx, fl, fd))
         s = s[s["target_date"].map(lambda t: _closed(st["market"], t))]
         s["market"], s["symbol"] = st["market"], st["symbol"]
         # 같은 날짜의 규칙 점수 확률 (채택 비교용)
@@ -121,7 +123,7 @@ def _model_stage(stocks: list, data: dict, idx: dict, cutoff: str) -> dict:
 
     probs: dict = {}
     report: dict = {}
-    for market, variants in (("KR", ("KR_base", "KR", "KRF_base", "KRF")), ("US", ("US",))):
+    for market, variants in (("KR", ml_model.KR_VARIANTS), ("US", ("US",))):
         if not frames[market]:
             continue
         df = pd.concat(frames[market], ignore_index=True)
@@ -306,17 +308,17 @@ async def _save(stocks: list, data: dict, probs: dict, report: dict, existing: s
                     continue
                 mp = probs.get(key, {})
                 rule_p = int(p["probability"])
-                # 화면에 보일 확률: 실시간과 같은 순서 — 국내는 장 시작 전 자동 갱신(간밤 미국장 반영) 모델 우선
-                order = ("KRF", "KR", "KRF_base", "KR_base") if st["market"] == "KR" else ("US",)
-                # 실시간과 같은 순서: 결합(검증 통과) → 학습 모델(엄격한 채택) → 규칙 점수
+                # 화면에 보일 확률: 실시간과 같은 규칙 — 검증 통과한 변형 중 판정 적중률이 가장 높은 것(이 날 예측이 있는 것만),
+                # 그 변형은 결합(검증 통과) → 학습 모델(엄격한 채택) 순. 없으면 규칙 점수
+                # (국내는 장 시작 전 자동 갱신 기준이라 간밤 미국장 변형도 후보)
+                order = ml_model.KR_VARIANTS if st["market"] == "KR" else ("US",)
+                v = ml_model.best({v: report[v] for v in order if v in report and (
+                    (combo_ok.get(v) and v + "_combo" in mp) or (adopted.get(v) and v in mp))})
                 main_v, shown_p = None, rule_p
-                for v in order:
-                    if combo_ok.get(v) and v + "_combo" in mp:
-                        main_v, shown_p = v + "_combo", round(mp[v + "_combo"] * 100)
-                        break
-                    if adopted.get(v) and v in mp:
-                        main_v, shown_p = v, round(mp[v] * 100)
-                        break
+                if v and combo_ok.get(v) and v + "_combo" in mp:
+                    main_v, shown_p = v + "_combo", round(mp[v + "_combo"] * 100)
+                elif v and v in mp:
+                    main_v, shown_p = v, round(mp[v] * 100)
                 use_model = main_v is not None
                 base_v = "KR_base" if st["market"] == "KR" else "US"
                 model_p = round(mp[base_v] * 100) if base_v in mp else None

@@ -20,7 +20,7 @@ from app.services.kis_api import kis_client
 from app.services import stock_master
 from app.services.news import get_news_many
 from app.services.extras import get_extra
-from app.services import ml_model, flows, events, factor_weights
+from app.services import ml_model, flows, events, factor_weights, fundamentals
 from app.services.market_calendar import prediction_target, market_today, is_market_open
 from app.services.analysis import calc_technical_indicators, predict_next_day, classify_investment_style
 
@@ -109,7 +109,8 @@ def _memo_key(market, candles, per, pbr, news, extra, symbol):
             (n.get("pos"), n.get("neg"), n.get("total"), n.get("error"), n.get("kr_total"), n.get("foreign_error")),
             json.dumps(extra, sort_keys=True, default=str) if extra else None,
             ml_model._ctx.get("ts"), tuple(id(ml_model.load(v)) for v in ml_model.VARIANT_FEATURES),
-            len(flows.series(symbol)) if symbol and market == "KR" else 0, events.version(), factor_weights.version(),
+            flows.model_version(symbol) if symbol and market == "KR" else 0,
+            fundamentals.version() if market == "KR" else 0, events.version(), factor_weights.version(),
             market_today(market))  # 날짜가 바뀌면 대상일 라벨이 달라지므로
 
 

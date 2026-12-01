@@ -168,7 +168,17 @@ def _load() -> dict:
     return _kr
 
 
+_ver = 0
+
+
+def version() -> int:
+    """재무 자료가 바뀐 횟수 (분석 결과 메모 키 — 새 실적이 들어오면 상승확률 다시 계산)"""
+    return _ver
+
+
 def _save():
+    global _ver
+    _ver += 1
     try:
         _KR_FILE.parent.mkdir(parents=True, exist_ok=True)
         tmp = _KR_FILE.with_suffix(".tmp")
