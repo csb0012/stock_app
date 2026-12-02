@@ -62,7 +62,7 @@ services/
                    cancel_sent(취소 전 체결 반영 → KIS 취소 → cancel_req, 체결 내역에 반영되면 cancelled/partial) ·
                    AI 매도 판단(params.ai_exit)이면 check_exits 가 pe.live_exit 로 손절 보류(stop_hold)·익절 보류(ride, meta 손절·목표 올림) — 감사 로그·푸시, 강제 손절은 자동 매도 ·
                    propose 가 decide 의 ai_hold 를 meta 에 저장 · 물타기 제안 source='add'(장중 AI 제안은 물타기 안 함) ·
-                   refresh_fills(체결 내역 → expected/meta, _sync_fills — 화면 대조·매수 직전 대조 전에 먼저 반영, 기준 맞추기 땐 apply=False 로 '반영됨'만 표시해 두 번 안 더함) · halt(긴급 정지, 코드 없이)·resume·rebaseline·set_config ·
+                   refresh_fills(체결 내역 → expected/meta, _sync_fills — 화면 대조·매수 직전 대조 전에 먼저 반영, 기준 맞추기 땐 apply=False 로 '반영됨'만 표시해 두 번 안 더함 · 주문번호는 odno_key 로 앞 0 무시(미국 체결 내역은 앞 0 없음) · '결과 모름' 주문은 3일 동안 10분마다(매수 직전엔 바로) 다시 찾아 잔고 차이로 설명될 때만 기록) · halt(긴급 정지, 코드 없이)·resume·rebaseline·set_config ·
                    _limits(row) = 저장된 한도 + 새 항목 기본값 · loop(5초 watch + 1분 tick, 재시작 때 submitting → unknown). 모든 일은 audit() 로 kis_log. 새 제안·정지는 관리자 이메일로 알림
   us_daytime.py  — 미국 정규장 밖 가격 → 행의 daytime{label,price,base,change_rate,time} (label 주간거래/프리마켓/애프터마켓, 시간대는 겹치지 않음):
                    주간거래(한국 10:00~18:00, 서머타임 ~17:00 · 블루오션) = KIS, 종목별 30초 캐시 /

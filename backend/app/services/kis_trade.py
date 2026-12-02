@@ -163,6 +163,8 @@ INTRADAY_FROM = 9 * 60 + 30   # 장중 AI 판단 시작 (09:30 — 개장 직후
 INTRADAY_TO = 15 * 60         # 마지막 판단 (15:00 — 승인하고 15:20 전에 살 시간이 남게)
 INTRADAY_MIN_EVERY = 3        # 간격 최소 (분) — 0 = 끔
 CONFIRM_GAP = 2.5             # '두 번 연속' = 앞 통과가 간격 × 이만큼 안 (판단 한 번이 실패·건너뛰면 처음부터)
+UNKNOWN_RECHECK = 3 * 86400     # '결과 모름' 주문을 체결 내역에서 다시 찾아보는 기간 (초)
+LOST_EVERY = 600                # 그 확인 주기 (초)
 ACTIVE = ("submitting", "submitted")           # KIS 로 나갔고 아직 끝나지 않은 주문
 SENT = ("submitting", "submitted", "filled", "partial", "unfilled", "unknown")   # 하루 주문 횟수에 세는 것
 
@@ -187,6 +189,7 @@ _US: dict = {
     "_watch": {"last": None, "error": None, "symbols": 0, "realtime": 0, "rest": 0, "missing": 0},
 }
 _last_exit_at: dict = {"KR": 0.0, "US": 0.0}
+_lost_at: dict = {"KR": 0.0, "US": 0.0}   # '결과 모름' 주문 다시 찾아본 시각
 
 
 def _g(name: str):
@@ -376,9 +379,15 @@ def _meta_for(h: dict, params: dict, day: str) -> dict:
             "stop": avg * (1 - params["stop_pct"] / 100), "target": avg * (1 + params["take_pct"] / 100)}
 
 
+def odno_key(odno) -> str:
+    """주문번호 비교용 — KIS 가 주문 응답엔 '0000035736', 미국 체결 내역엔 '35736' 처럼 앞 0 을 빼고 줌"""
+    return (str(odno or "").strip().lstrip("0")) or "0"
+
+
 def baseline(s: dict, bal: dict, params: dict):
     """지금 KIS 잔고를 앱 기록 기준으로 (처음 연결 · '기준 다시 맞추기')"""
     day = _local().date().isoformat()
+    s["baseline_at"] = time.time()   # 이 뒤에 찾은 예전 주문 체결은 잔고에 이미 들어 있음 (_sync_fills)
     s["expected"] = {h["symbol"]: h["qty"] for h in bal["holdings"]}
     s["meta"] = {sym: m for sym, m in s["meta"].items() if sym in s["expected"]}
     for h in bal["holdings"]:
@@ -1157,7 +1166,7 @@ async def submit(order_id: int, auto: bool = False) -> dict:
                 px = q["price"]
                 if px <= 0:
                     return await _wait(db, k, "price", "현재가 0 (거래 정지 종목?) — 기다림")
-                if await _sync_fills(db, row, s):   # 앞 주문의 체결을 먼저 기록에 반영 (반영 전이면 잔고와 달라 보임)
+                if await _sync_fills(db, row, s, recheck=True):   # 앞 주문의 체결(결과 모름이던 것 포함)을 먼저 기록에 반영 (반영 전이면 잔고와 달라 보임)
                     bal = await fetch_balance()
                 mm = mismatches(s, bal)
                 if mm:
@@ -1294,20 +1303,51 @@ async def refresh_fills(final: bool = False) -> int:
             return changed
 
 
-async def _sync_fills(db, row, s: dict, final: bool = False, apply: bool = True) -> int:
+async def _sync_fills(db, row, s: dict, final: bool = False, apply: bool = True, recheck: bool = False) -> int:
     """(_lock 안에서) 오늘 접수한 주문의 새 체결을 앱 기록(expected)에 더하고 s 를 row 에 저장 (commit 은 부르는 쪽).
     apply=False = 기록에 더하지 않고 '이미 반영됨'으로만 표시 — 기준 다시 맞추기 때 (KIS 잔고에 이미 들어간 체결을 나중에 또 더하지 않게)"""
     ks = (await db.execute(select(KisOrder).where(_mine(), KisOrder.status == "submitted",
                                                   KisOrder.submitted_at >= _today_start()))).scalars().all()
-    if not ks:
+    # '결과 모름' 이었던 주문도 다시 찾아봄 (2026-12-02 — 예전엔 주문번호 앞 0 때문에 못 찾아 '결과 모름'으로 남고, 잔고가 달라 매수가 계속 막혔음)
+    lost = []
+    if recheck or not apply or time.time() - _lost_at.get(mk(), 0.0) >= LOST_EVERY:   # 장 마감 뒤 매분 KIS 를 부르지 않게 10분마다 (매수 직전·기준 맞추기는 바로)
+        _lost_at[mk()] = time.time()
+        lost = (await db.execute(select(KisOrder).where(_mine(), KisOrder.status == "unknown", KisOrder.odno.isnot(None),
+                                                        KisOrder.submitted_at >= time.time() - UNKNOWN_RECHECK))).scalars().all()
+    if not ks and not lost:
         return 0
-    ex = {e["odno"]: e for e in await _bk_exec(_local().date())}
+    days = {_local().date()} | {datetime.fromtimestamp(k.submitted_at, _local().tzinfo).date() for k in lost}
+    ex = {}
+    for d in sorted(days):
+        for e in await _bk_exec(d):
+            ex[odno_key(e["odno"])] = e
     params = pe.effective_params(json.loads(row.params), mk())
     if s["expected"] is None:
         s["expected"] = {}
     changed = 0
+    bal = None
+    for k in lost:
+        e = ex.get(odno_key(k.odno))
+        if e is None or e.get("rejected") or int(e["filled"] or 0) <= int(k.filled_qty or 0):
+            continue
+        delta = int(e["filled"]) - int(k.filled_qty or 0)
+        # 기록에 더하는 건 KIS 잔고와 앱 기록 차이가 이 체결로 설명될 때만 — '기준 다시 맞추기'로 이미 들어간 체결을 또 더하지 않게
+        # (baseline_at 은 이 기능 전에 누른 기준 맞추기를 모름 → 잔고로 확인)
+        add = apply and float(k.submitted_at or 0) > float(s.get("baseline_at") or 0)
+        if add:
+            bal = bal or await fetch_balance()
+            kis_q = next((int(h["qty"]) for h in bal["holdings"] if h["symbol"] == k.symbol), 0)
+            app_q = int((s["expected"] or {}).get(k.symbol, 0))
+            add = (kis_q - app_q if k.side == "buy" else app_q - kis_q) >= delta
+        if add:
+            _apply_fill(s, k, delta, float(e["avg_price"] or k.order_price or 0), params)
+        k.filled_qty, k.filled_price = int(e["filled"]), float(e["avg_price"] or 0) or None
+        k.status = "filled" if k.filled_qty >= (k.qty or 0) else "partial"
+        k.message = f"KIS 체결 내역에서 찾음 — {k.filled_qty}주 평균 {_m(k.filled_price or 0)}" + ("" if add else " (기준 다시 맞추기에 이미 들어 있어 기록은 그대로)")
+        await audit(db, "fill_found", f"{k.name} {k.message}", order_id=k.id)
+        changed += 1
     for k in ks:
-        e = ex.get(k.odno)
+        e = ex.get(odno_key(k.odno))
         if e is None:
             if final:
                 k.status, k.message = "unknown", "KIS 체결 내역에 이 주문번호가 없음 — KIS 앱에서 확인"
