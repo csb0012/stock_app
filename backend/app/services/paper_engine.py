@@ -97,6 +97,7 @@ AVG_DOWN_RATIO = 0.5         # 물타기 금액 = 처음 산 금액 × 이 값 (
 # 10·20년(국내·미국 Yahoo 일봉) + 지수 최대 기간(S&P500 98년·코스피 29년) 과거 시뮬레이션에서 AI 종목 매매(기존)가
 # 지수 ETF 보유보다 연 7~14%p 낮았음 → 미국 = SPY 보유, 국내 = 반반(KODEX 200 50% + AI 10종목 20일 교체 50%).
 # 'ai' 는 예전 방식 그대로 (사용자가 계좌 설정에서 고를 수 있음).
+# 2026-12-02 (사용자 결정): 국내 기본을 '반반(장기)' 로 — 앱 엔진 20년 연 11.7% vs 반반(20일 교체) 7.8% vs KODEX 200 8.7% (longpick.py)
 STRATEGIES = {"ai": "AI 종목 매매", "etf": "지수 ETF 보유",
               "half": "반반 — 지수 ETF 50% + AI 종목 교체 50%",
               "long": "장기 AI — 장기 순위 상위 10종목 보유",
@@ -104,7 +105,7 @@ STRATEGIES = {"ai": "AI 종목 매매", "etf": "지수 ETF 보유",
 # 장기 AI(longpick) 는 검증을 통과한 시장에서만 고를 수 있음 (미국은 같은 순위가 동일 비중보다 연 −5~−7%p)
 LONG_STRATEGIES = ("long", "half_long")
 STRATEGY_MARKETS = {k: longpick.MARKETS for k in LONG_STRATEGIES}
-DEFAULT_STRATEGY = {"KR": "half", "US": "etf"}
+DEFAULT_STRATEGY = {"KR": "half_long", "US": "etf"}
 DEFAULT_STRATEGY_REAL = dict(DEFAULT_STRATEGY)   # 테스트가 기본값을 바꿔도 실제 값을 확인할 수 있게
 CORE_ETF = {"KR": ("069500", "KODEX 200"), "US": ("SPY", "SPDR S&P 500 ETF")}
 CORE_SHARE = {"etf": 1.0, "half": 0.5, "half_long": 0.5}     # 지수 ETF 목표 비중 (자산 대비)

@@ -97,6 +97,18 @@ def test_kr_table_reads_saved_daily(monkeypatch, tmp_path):
 
 # ---------------- 설정 ----------------
 
+def test_real_default_is_half_long_for_kr(monkeypatch):
+    """사용자 결정 2026-12-02: 국내 기본 = 반반(장기) · 미국 = SPY"""
+    monkeypatch.setattr(pe, "DEFAULT_STRATEGY", dict(pe.DEFAULT_STRATEGY_REAL))
+    p = pe.clean_params({})
+    assert pe.strategy_of(p, "KR") == "half_long" and pe.strategy_of(p, "US") == "etf"
+    e = pe.effective_params(p, "KR")
+    assert e["hold_long"] and e["core_symbol"] == "069500"
+    v = pe.strategy_view(p, "KR")
+    assert v["is_default"] and v["key"] == "half_long" and v["long"]["top"] == 10
+    assert pe.core_item(p, "KR")["symbol"] == "069500"
+
+
 def test_long_strategy_only_for_kr():
     assert "long" in pe.strategy_options("KR") and "half_long" in pe.strategy_options("KR")
     assert "long" not in pe.strategy_options("US") and "half" in pe.strategy_options("US")
@@ -203,3 +215,35 @@ def test_kis_config_accepts_long_for_kr(kenv):
     assert r.status_code == 200, r.text
     st = kenv.c.get("/api/kis/status").json()
     assert st["strategy"]["key"] == "half_long" and st["strategy"]["long"]["top"] == 10
+
+
+# ---------------- 장기 추천 탭 (사용자 결정 2026-12-02 — 국내는 1년 장기 순위로) ----------------
+
+def test_longterm_tab_rows_sorted_by_kr_long_rank():
+    from tests.test_routes import analyzed
+    from app.api.routes import stocks
+    raw = {s: analyzed(s, m, 100.0) for s, m in (("005930", "KR"), ("000660", "KR"), ("NEW1", "KR"), ("AAPL", "US"))}
+    raw["005930"]["style"] = {"long_term_score": 90}      # 예전 손규칙 점수가 높아도
+    table = {"NEW1": {"lrank": 1, "lscore": 99, "ln": 766, "lmom": 56.0, "lvol": 36.0, "lhigh": -0.4},
+             "000660": {"lrank": 40, "lscore": 90, "ln": 766, "lmom": 20.0, "lvol": 50.0, "lhigh": -10.0}}
+    d = stocks._rows_from(raw, {}, "longterm", table)
+    assert [x["symbol"] for x in d["items"]][:2] == ["NEW1", "000660"]               # 국내는 장기 순위 순
+    by = {x["symbol"]: x for x in d["items"]}
+    assert by["NEW1"]["long_rank"]["lrank"] == 1 and by["005930"]["long_rank"] is None and by["AAPL"]["long_rank"] is None
+    s = stocks._rows_from(raw, {}, "shortterm")
+    assert all("long_rank" not in x for x in s["items"])                              # 단기 탭은 그대로
+
+
+def test_longterm_tab_adds_top_ranked_kr(monkeypatch):
+    from app.api.routes import stocks
+    table = {"NEW1": {"lrank": 1}, stocks.KR_LONGTERM[0]["symbol"]: {"lrank": 2}, "NEW2": {"lrank": 3}}
+    monkeypatch.setattr(longpick, "kr_table", lambda: table)
+    lst = run(stocks._kr_long_list())
+    syms = [c["symbol"] for c in lst]
+    assert syms[:len(stocks.KR_LONGTERM)] == [c["symbol"] for c in stocks.KR_LONGTERM]
+    assert syms[len(stocks.KR_LONGTERM):] == ["NEW1", "NEW2"] and len(syms) == len(set(syms))   # 이미 있는 종목은 또 안 넣음
+
+    def boom():
+        raise RuntimeError("일봉 파일 없음")
+    monkeypatch.setattr(longpick, "kr_table", boom)
+    assert run(stocks._kr_long_list()) == stocks.KR_LONGTERM                          # 순위 실패면 고정 목록만

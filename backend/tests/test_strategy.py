@@ -12,8 +12,9 @@ from app.services import paper_engine as pe, kis_trade
 
 @pytest.fixture
 def real_default(monkeypatch):
-    """conftest 는 예전 테스트를 위해 기본을 'ai' 로 둠 → 실제 기본값으로"""
-    monkeypatch.setattr(pe, "DEFAULT_STRATEGY", dict(pe.DEFAULT_STRATEGY_REAL))
+    """conftest 는 예전 테스트를 위해 기본을 'ai' 로 둠 → 국내 반반(20일 교체)·미국 ETF 기본으로 (이 파일은 반반 규칙 검사 —
+    2026-12-02 부터 실제 국내 기본은 '반반(장기)', test_longpick.py 가 검사)"""
+    monkeypatch.setattr(pe, "DEFAULT_STRATEGY", {"KR": "half", "US": "etf"})
 
 
 def _row(close=100.0, score=70, prob=50, name=None):
@@ -29,7 +30,7 @@ def _pos(name, qty, avg, hold_days=0, stop_pct=7.0):
 # ---------------- 설정 ----------------
 
 def test_defaults_and_params(real_default):
-    assert pe.DEFAULT_STRATEGY_REAL == {"KR": "half", "US": "etf"}
+    assert pe.DEFAULT_STRATEGY_REAL == {"KR": "half_long", "US": "etf"}   # 사용자 결정 2026-12-02 (장기 AI)
     assert pe.CORE_ETF["KR"][0] == "069500" and pe.CORE_ETF["US"][0] == "SPY"
     p = pe.clean_params({})
     assert p["strategy"] is None                                         # 저장값 없음 = 시장별 기본

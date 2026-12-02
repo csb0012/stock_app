@@ -400,6 +400,24 @@ async function run() {
     });
   }
 
+  await test("장기투자 추천: 국내는 장기 순위순 · 순위 배지 · 미국은 과거 통계순", { api: makeApi({
+    "GET /api/stocks/recommendations/longterm": { ...F.RECS, items: [
+      { ...F.RECS.items[0], long_rank: null },
+      { ...F.RECS.items[0], symbol: "089860", name: "롯데렌탈", long_rank: { lrank: 1, lscore: 99, ln: 766, lmom: 56, lvol: 36, lhigh: -0.4 } },
+      F.RECS.items[1]] } }) }, async (page) => {
+    await page.goto(`${BASE}/recommendations`);
+    await page.getByRole("button", { name: /장기투자 추천/ }).click();
+    await page.getByTestId("long-rank").first().waitFor();
+    const first = await page.locator(".card").filter({ hasText: "장기 순위 1위" }).first().innerText();
+    expect(first.includes("롯데렌탈") && first.includes("766") && first.includes("1년 모멘텀 +56%"), `장기 순위 카드: ${first.slice(0, 200)}`);
+    const body = await page.locator("body").innerText();
+    expect(body.indexOf("롯데렌탈") < body.indexOf("삼성전자"), "국내 장기 순위 1위가 먼저 나와야 함");
+    expect(body.includes("장기 순위순") && body.includes("검증"), "정렬·설명 문구 없음");
+    await page.getByRole("button", { name: /미국/ }).first().click();
+    await page.getByRole("button", { name: "과거 통계 점수순" }).waitFor();
+    expect(await page.getByTestId("long-rank").count() === 0, "미국 카드에 장기 순위 배지가 있으면 안 됨");
+  });
+
   await test("AI 추천·종목 상세: 투자 대가·가치·쌍끌이 신호 배지", { api: makeApi({
     "GET /api/stocks/recommendations/shortterm": { ...F.RECS, items: F.RECS.items.map((x, i) => ({ ...x, signals: i === 0 ? SF.SIGNALS_KR : SF.SIGNALS_US })) },
     "GET /api/stocks/recommendations/longterm": { ...F.RECS, items: F.RECS.items.map((x, i) => ({ ...x, signals: i === 0 ? SF.SIGNALS_KR : SF.SIGNALS_US })) },
@@ -985,9 +1003,9 @@ async function run() {
   });
 
   await test("운용 방식: AI 모의투자 계좌에 미국 SPY 보유 표시 · 계좌 만들 때 방식 고르기", { api: makeApi({
-    "GET /api/paper/config": { ...PF.PAPER_CONFIG, strategies: { ai: "AI 종목 매매", etf: "지수 ETF 보유", half: "반반 — 지수 ETF 50% + AI 종목 교체 50%", long: "장기 AI — 장기 순위 상위 10종목 보유" },
-      default_strategy: { KR: "half", US: "etf" }, core_etf: { KR: { symbol: "069500", name: "KODEX 200" }, US: { symbol: "SPY", name: "SPDR S&P 500 ETF" } },
-      rotation: { max_positions: 10, stop_pct: 25, take_pct: 100, max_hold: 20 }, strategy_markets: { long: ["KR"] },
+    "GET /api/paper/config": { ...PF.PAPER_CONFIG, strategies: { ai: "AI 종목 매매", etf: "지수 ETF 보유", half: "반반 — 지수 ETF 50% + AI 종목 교체 50%", long: "장기 AI — 장기 순위 상위 10종목 보유", half_long: "반반(장기) — 지수 ETF 50% + 장기 AI 50%" },
+      default_strategy: { KR: "half_long", US: "etf" }, core_etf: { KR: { symbol: "069500", name: "KODEX 200" }, US: { symbol: "SPY", name: "SPDR S&P 500 ETF" } },
+      rotation: { max_positions: 10, stop_pct: 25, take_pct: 100, max_hold: 20 }, strategy_markets: { long: ["KR"], half_long: ["KR"] },
       long: { top: 10, keep: 20, factors: ["1년 모멘텀", "안정성", "52주 고점 근접"] } },
     "GET /api/paper/accounts/1": { ...PF.PAPER_ACCOUNT, strategy: { key: "etf", label: "지수 ETF 보유", default: "etf", is_default: true, options: { ai: "AI 종목 매매", etf: "지수 ETF 보유", half: "반반 — 지수 ETF 50% + AI 종목 교체 50%" }, core: { symbol: "SPY", name: "SPDR S&P 500 ETF", share: 100 }, rotation: null } } }) }, async (page) => {
     await page.goto(`${BASE}/paper`);
@@ -999,7 +1017,7 @@ async function run() {
     const sel = page.getByTestId("param-strategy").first();
     await sel.waitFor();
     const opts = await sel.innerText();
-    expect(opts.includes("기본 — 국내 반반") && opts.includes("미국 지수 ETF 보유") && opts.includes("AI 종목 매매"), `방식 고르기: ${opts}`);
+    expect(opts.includes("기본 — 국내 반반(장기)") && opts.includes("미국 지수 ETF 보유") && opts.includes("AI 종목 매매"), `방식 고르기: ${opts}`);
     expect(opts.includes("장기 AI — 장기 순위 상위 10종목 보유 (국내만)"), `장기 AI 옵션(국내만): ${opts}`);
   });
 
