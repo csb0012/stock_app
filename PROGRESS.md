@@ -1360,7 +1360,7 @@ pull 후 패키지 목록이 바뀌었을 때:
   전체 점검 `bash scripts/check.sh` 통과 (pytest 416개 · 프론트 빌드 · 화면 테스트 94/94). 실제 KIS 모의투자 계좌에서 ETF 를 한도씩 나눠 사는지·미국 보유 종목 정리 주문이 나가는지는 **실서버 미검증**.
   AI 모의투자·KIS 판단 반영: 함 (판단 함수 decide 와 장중 손절이 같은 운용 방식 — AI 모의투자·KIS 국내·미국·과거 시뮬레이션 모두)
 
-### 2026-12-02 — 백엔드 자동 재시작을 app 폴더 변경에만 (`--reload-dir app`) (commit `TBD`)
+### 2026-12-02 — 백엔드 자동 재시작을 app 폴더 변경에만 (`--reload-dir app`) (commit `916ec00`)
 - 사용자: "app 폴더만 재시작 되게 바꿔줘" — 위 DB 손상 원인(코드·테스트를 고치는 동안 연달아 재시작되다 백테스트 저장 중 끊김) 줄이기
 - `docker-compose.yml`(Docker) · `start.bat`(직접 설치, CRLF 유지) · `docs/setup-local.md`·`CLAUDE.md` 수동 실행 명령에 `--reload-dir app`. 클라우드(docker-compose.cloud.yml)는 원래 --reload 없음
 - 검증: 이 PC Docker 백엔드를 다시 만들어 실행 명령에 `--reload-dir app` 확인 · `backend/tests/test_strategy.py` 를 건드려도 재시작 로그 없음 · /api/health 정상 ·
