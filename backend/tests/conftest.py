@@ -61,6 +61,10 @@ def _no_external_security_calls(monkeypatch, tmp_path):
     async def _no_naver_flow(client, sym, days):
         raise RuntimeError("테스트: 네이버 수급에 접속하지 않음")
     monkeypatch.setattr(flow_history, "fetch", _no_naver_flow)
+    # 운용 방식 기본값(국내 반반·미국 ETF, 2026-12-02)이 생기기 전의 AI 종목 매매 테스트가 그대로 돌게 — 기본 'ai'.
+    # 새 운용 방식은 test_strategy.py 가 실제 기본값(pe.DEFAULT_STRATEGY_REAL)으로 되돌려 검사
+    from app.services import paper_engine
+    monkeypatch.setattr(paper_engine, "DEFAULT_STRATEGY", {"KR": "ai", "US": "ai"})
     from app.api.routes import auth   # 로그인 실패·잠금 기록은 모듈에 남으므로 테스트마다 비움
     for d in (auth._fails, auth._locked, auth._acct_fails, auth._acct_locked):
         d.clear()

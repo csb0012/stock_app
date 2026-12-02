@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import StrategyLine from "../components/StrategyLine";
 import { useSearchParams } from "react-router-dom";
 import { useNarrow } from "../components/common/useNarrow";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -207,6 +208,7 @@ export default function KisTrade() {
               <span data-testid="kis-auto" className={`badge ${s.limits?.auto_trade ? "badge-up" : "badge-neutral"}`} style={{ fontSize: 11, alignSelf: "flex-start" }}>
                 {s.limits?.auto_trade ? "🤖 AI 자동 매매 켜짐 — 승인 필요 없음" : "AI 자동 매매 꺼짐 — 내가 승인해야 주문"}</span>
               {s.halted && !s.us_off && <span style={{ fontSize: 12 }}>{s.halted_reason} ({when(s.halted_at)})</span>}
+              {s.strategy && <StrategyLine st={s.strategy} maxOrder={won(s.limits.max_order_krw)} />}
               <span style={{ fontSize: 12, color: "var(--text-muted)" }} data-testid="kis-account">계좌 {s.account}{s.account_source ? ` (.env ${s.account_source})` : ""} · {WINDOW[s.window] || s.window}</span>
               {s.account_source === "KIS_ACCOUNT_NO" && (
                 <span style={{ fontSize: 12, color: "var(--yellow)" }}>KIS_MOCK_* 가 비어 있어 시세용 계좌번호를 쓰는 중 — 모의투자 계좌가 아니면 잔고·주문이 안 됩니다</span>
@@ -607,7 +609,7 @@ function ConfigCard({ s, onSaved }: { s: any; onSaved: () => void }) {
   const [par, setPar] = useState<Record<string, any>>(s.params);
   const [code, setCode] = useState("");
   useEffect(() => { setLim(s.limits); setPar(s.params); }, [JSON.stringify(s.limits), JSON.stringify(s.params)]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const save = useMutation({ mutationFn: () => kisApiFor(MK).config(lim, Object.fromEntries([...PARAM_KEYS, ...PARAM_TOGGLES.map((t) => t[0])].map((k) => [k, par[k]])), code).then((r) => r.data),
+  const save = useMutation({ mutationFn: () => kisApiFor(MK).config(lim, Object.fromEntries([...PARAM_KEYS, ...PARAM_TOGGLES.map((t) => t[0]), "strategy"].map((k) => [k, par[k] ?? null])), code).then((r) => r.data),
     meta: { inlineError: true }, onSuccess: (d) => { toast(d.message, "info"); setCode(""); onSaved(); } });
   const meta = s.limit_meta as Record<string, any>;
   const LIMIT_GROUPS = limitGroups();
@@ -622,7 +624,7 @@ function ConfigCard({ s, onSaved }: { s: any; onSaved: () => void }) {
     return (
       <Card icon={Settings2} title="안전장치 · 매매 규칙" testid="kis-config" desc="바꾸려면 2단계 코드가 필요합니다"
         right={<button className="btn btn-ghost" style={{ fontSize: 12 }} onClick={() => setShow(true)}>설정 보기·바꾸기</button>}>
-        <span style={{ fontSize: 12, color: "var(--text-muted)" }}>1회 {won(s.limits.max_order_krw)} · 하루 {s.limits.max_orders_day}건 · 손실 한도 {won(s.limits.max_loss_krw)} ·
+        <span style={{ fontSize: 12, color: "var(--text-muted)" }}>운용 방식 {s.strategy?.label} · 1회 {won(s.limits.max_order_krw)} · 하루 {s.limits.max_orders_day}건 · 손실 한도 {won(s.limits.max_loss_krw)} ·
           손절 {s.params.stop_pct}% · 목표 {s.params.take_pct}%{s.params.ai_exit ? " · AI 매도 판단" : ""}{s.params.avg_down ? " · 물타기" : ""}</span>
       </Card>
     );
@@ -634,6 +636,16 @@ function ConfigCard({ s, onSaved }: { s: any; onSaved: () => void }) {
         <span><strong>AI 자동 매매</strong> <span style={{ color: "var(--text-muted)" }}>— AI 가 판단한 매수·매도·목표가 매도를 승인·2단계 코드 없이 주문 (모의투자 서버 전용).
           주문 한도·하루 손실 한도·급변 취소 등 안전장치는 그대로. 끄면 예전처럼 내가 승인해야 주문</span></span>
       </label>
+      {s.strategy && (
+        <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
+          <strong>운용 방식</strong>
+          <select data-testid="kis-strategy" value={par.strategy ?? ""} onChange={(e) => setPar({ ...par, strategy: e.target.value || null })} style={{ maxWidth: 420 }}>
+            <option value="">기본 — {s.strategy.options[s.strategy.default]} (추천)</option>
+            {Object.entries(s.strategy.options as Record<string, string>).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+          <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>반반·지수 ETF 를 고르면 아래 손절·목표·보유일 대신 정해진 규칙(ETF 는 계속 보유, AI 쪽은 10종목 20거래일 교체·손절 25%)을 씀</span>
+        </label>
+      )}
       {groups.map(([t, d, keys]) => <Group key={t} title={t} desc={d} testid="kis-config-group">{keys.map(limitField)}</Group>)}
       <Group title="AI 매매 규칙" desc="무엇을 살지·언제 팔지 (AI 모의투자와 같은 항목)" testid="kis-config-group">
         {PARAM_KEYS.map((k) => <Field key={k} label={PARAM_LABEL[k]} range={s.param_meta?.[k] ? `${s.param_meta[k].min.toLocaleString()} ~ ${s.param_meta[k].max.toLocaleString()}` : undefined} value={par[k]} onChange={(n) => setPar({ ...par, [k]: n })} />)}

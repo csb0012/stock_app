@@ -66,6 +66,8 @@ def config() -> dict:
                     "entry_guard": {"default": True, "label": pe.PARAM_LABELS["entry_guard"], "sim_only": True}},   # 실시간 계좌는 개장 직후 현재가 체결이라 안 씀
         "months": list(MONTHS), "weights": pe.WEIGHTS, "regime_exposure": pe.REGIME_EXPOSURE,
         "min_prob": pe.MIN_PROB, "max_accounts": MAX_ACCOUNTS,
+        "strategies": pe.STRATEGIES, "default_strategy": pe.DEFAULT_STRATEGY,
+        "core_etf": {m: {"symbol": v[0], "name": v[1]} for m, v in pe.CORE_ETF.items()}, "rotation": pe.ROTATION,
     }
 
 
@@ -234,6 +236,9 @@ async def _run_sim(sim_id: int, market: str, capital: float, months: int, params
             start = (end - timedelta(days=int(months * 30.44))).isoformat()
             end_s = end.isoformat()
             items = base_universe(market)
+            ci = pe.core_item(params, market)
+            if ci and all(i["symbol"] != ci["symbol"] for i in items):
+                items.append(ci)
             progress(f"일봉 받는 중 ({len(items)}종목)", 0, len(items))
             kr_count = months * 22 + pe.WARMUP + 20 + int(pe.ADAPT_WARMUP_DAYS * 0.7)   # 학습형 비중용 앞쪽 점수까지
             stocks, errors = await fetch_stocks(market, items, kr_count, "5y", progress)
@@ -315,6 +320,7 @@ def _after_close(market: str) -> bool:
 def sim_row(sim: PaperSim, full: bool = False) -> dict:
     d = {"id": sim.id, "market": sim.market, "capital": sim.capital, "months": sim.months,
          "params": json.loads(sim.params), "status": sim.status, "error": sim.error,
+         "strategy": pe.strategy_view(json.loads(sim.params), sim.market),
          "summary": json.loads(sim.summary) if sim.summary else None,
          "created_at": sim.created_at.isoformat() if sim.created_at else None,
          "progress": sim_progress(sim.id) if sim.status == "running" else None}
@@ -560,6 +566,9 @@ async def analyze_live(market: str, user_id: int, positions: dict, params: dict,
     from app.services.quote import analyze_candles
     from app.services import events
     items, overrides = await _live_universe(market, user_id, positions)
+    ci = pe.core_item(params, market)   # 운용 방식의 지수 ETF (KODEX 200 / SPY) — 시세가 있어야 비중을 맞춤
+    if ci and all(i["symbol"] != ci["symbol"] for i in items):
+        items.append(ci)
     if intraday:
         stocks, errors = await _intraday_stocks(market, items)
     else:
@@ -607,7 +616,8 @@ async def decide_account(acc_id: int, manual: bool = False) -> dict:
             acc = await db.get(PaperAccount, acc_id)
             if acc is None:
                 raise LookupError("계좌 없음")
-            market, params, state = acc.market, json.loads(acc.params), _state(acc)
+            market, state = acc.market, _state(acc)
+            params = pe.effective_params(json.loads(acc.params), market)   # 운용 방식(ETF·반반) 반영
             if not manual and acc.last_decision_day == market_today(market).isoformat():
                 return {"ok": True, "skipped": "오늘 판단 이미 함"}   # 자동 실행이 기다리는 사이 다른 판단이 끝남
             try:
@@ -663,7 +673,8 @@ async def fill_pending(acc_id: int) -> int:
             acc = await db.get(PaperAccount, acc_id)
             if acc is None:
                 return 0
-            state, params, market = _state(acc), json.loads(acc.params), acc.market
+            state, market = _state(acc), acc.market
+            params = pe.effective_params(json.loads(acc.params), market)
             if not state["pending"]:
                 return 0
             live = await live_prices([{"market": market, "symbol": o["symbol"]} for o in state["pending"]])
@@ -699,7 +710,8 @@ async def check_exits(acc_id: int) -> int:
             acc = await db.get(PaperAccount, acc_id)
             if acc is None:
                 return 0
-            state, market, params = _state(acc), acc.market, json.loads(acc.params)
+            state, market = _state(acc), acc.market
+            params = pe.effective_params(json.loads(acc.params), market)
             if not state["positions"]:
                 return 0
             live = await live_prices([{"market": market, "symbol": s} for s in state["positions"]])
@@ -709,7 +721,7 @@ async def check_exits(acc_id: int) -> int:
                 if not px:
                     continue
                 p = state["positions"][sym]
-                ex = pe.live_exit(p, float(px), params)   # 손절·목표 + AI 매도 판단(손절 보류·익절 보류·강제 손절)
+                ex = pe.live_exit(p, float(px), params, sym)   # 손절·목표 + AI 매도 판단 (운용 방식의 지수 ETF 는 계속 보유)
                 if ex and ex[0] in ("hold", "ride"):
                     acts.append(f"{p['name']} {ex[1]}")
                     continue
@@ -748,6 +760,7 @@ async def account_view(acc: PaperAccount, db, full: bool = False) -> dict:
         bench_ret = round((eqs[-1].bench / acc.bench_start - 1) * 100, 2)
     d = {
         "id": acc.id, "name": acc.name, "market": market, "capital": acc.capital, "params": json.loads(acc.params),
+        "strategy": pe.strategy_view(json.loads(acc.params), market),
         "created_at": acc.created_at.isoformat() if acc.created_at else None, "active": acc.active,
         "cash": round(state["cash"], 2), "equity": round(eq, 2), "return_pct": round((eq / acc.capital - 1) * 100, 2),
         "bench_return_pct": bench_ret, "benchmark": INDEX[market][1],

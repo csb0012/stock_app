@@ -188,7 +188,10 @@ services/
                    INDICATORS(지표별 시리즈·계산·해설: about + 오름/내림/같음 시장 영향). 외부 API 오류 문구에 키가 든 URL 을 넣지 않음 (err_text)
                    '오늘'·발표 여부는 미국 중부 날짜(fred_today) 기준 — 한국 날짜로 FRED 에 realtime_start 를 보내면 미래 날짜라 HTTP 400.
                    + 한국은행 금통위 (_bok_events, country KR, BOK 해설) + 이벤트 관련 뉴스(_attach_news: 오늘 −3일~+1일 일정에 Google 뉴스 한국어 7일, news.TRUSTED_KR 만, 30분 캐시)
-  paper_engine.py— AI 모의투자 계산만 (DB·외부 호출 없음): AI 점수 = 상승확률 45%(규칙 점수, 실시간은 학습 모델 포함 AI 추천 확률) + 퀀트 종합 백분위 35%
+  paper_engine.py— AI 모의투자 계산만 (DB·외부 호출 없음).
+                   **운용 방식**(2026-12-02, `STRATEGIES`·`effective_params`): 'etf' 지수 ETF(`CORE_ETF` KODEX 200·SPY) 계속 보유 / 'half' ETF 50% + AI 쪽 `ROTATION`
+                   (10종목·20거래일 교체·손절 25%·목표·추격·추세 필터·확률 조건 없음) / 'ai' 예전 방식. 기본 `DEFAULT_STRATEGY` 국내 half·미국 etf (계좌 params.strategy=None).
+                   decide·simulate·live_exit·intraday_exit(sym)이 같은 규칙 — 지수 ETF 는 점수·보유일·손절로 안 팖. AI 점수 = 상승확률 45%(규칙 점수, 실시간은 학습 모델 포함 AI 추천 확률) + 퀀트 종합 백분위 35%
                    (요인 비중은 그날 결과가 확정된 과거로만, 20거래일마다) + 매집 20%(40점 초과분).
                    개선 옵션(기본 켬): adaptive = 세 신호 비중을 최근 120거래일 IC(10거래일 뒤 수익률, 확정일 ≤ 판단일만)로 20거래일마다 + 고정 비중과 반반(축소),
                    trend_filter = 50일선 아래는 안 삼. prepare() = 시작 180일 전부터 점수(학습형용, 비교 실행이 재사용). 시장 상태(market_regime)로 주식 비중 상한 100/60/30%,

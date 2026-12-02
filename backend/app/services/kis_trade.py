@@ -445,7 +445,7 @@ async def propose(user_id: int | None = None) -> dict:
             row = await _row(db)
             if row.halted:
                 raise TradeError(f"정지 중이라 제안을 만들지 않음 — {row.halted_reason}")
-            params, s = json.loads(row.params), _state(row)
+            params, s = pe.effective_params(json.loads(row.params), mk()), _state(row)   # 운용 방식(ETF·반반) 반영
             owner = user_id or await _owner_id(db)
             try:
                 bal = await fetch_balance()
@@ -603,7 +603,7 @@ async def propose_intraday(user_id: int | None = None) -> dict:
             await db.commit()
             if row.halted:
                 raise TradeError(f"정지 중이라 제안을 만들지 않음 — {row.halted_reason}")
-            params, s, limits = json.loads(row.params), _state(row), _limits(row)
+            params, s, limits = pe.effective_params(json.loads(row.params), mk()), _state(row), _limits(row)
             owner = user_id or await _owner_id(db)
             since = _since_prev_close()
             recent = (await db.execute(select(KisOrder).where(_mine(), 
@@ -897,7 +897,7 @@ async def check_exits(prices: dict | None = None) -> int:
     async with _lock:
         async with AsyncSessionLocal() as db:
             row = await _row(db)
-            s, limits, params = _state(row), _limits(row), json.loads(row.params)
+            s, limits, params = _state(row), _limits(row), pe.effective_params(json.loads(row.params), mk())
             auto = bool(limits.get("auto_trade"))
             if prices is None:
                 bal = await fetch_balance()
@@ -917,7 +917,7 @@ async def check_exits(prices: dict | None = None) -> int:
                 mine = [o for o in sells if o.symbol == sym]
                 if "avg" not in m:
                     m["avg"] = m.get("peak") or px
-                ex = pe.live_exit(m, px, params)   # 손절·목표 + AI 매도 판단(켜져 있으면 손절 보류·익절 보류·강제 손절)
+                ex = pe.live_exit(m, px, params, sym)   # 손절·목표 + AI 매도 판단 (운용 방식의 지수 ETF 는 손절·목표 없이 계속 보유)
                 kind = ex[0] if ex else None
                 if kind in ("hold", "ride"):
                     notes.append((sym, name, kind, ex[1]))
@@ -1109,7 +1109,7 @@ async def submit(order_id: int, auto: bool = False) -> dict:
             if k is None or (k.market or "KR") != mk() or k.status != "approved":
                 return {"status": k.status if k else None, "message": "승인된 주문이 아님"}
             row = await _row(db)
-            s, limits, params = _state(row), _limits(row), json.loads(row.params)
+            s, limits, params = _state(row), _limits(row), pe.effective_params(json.loads(row.params), mk())
             stop = k.source == "stop"
             if row.halted and not (stop and _stops_ok(row)):
                 return await _block(db, k, f"정지 중 — {row.halted_reason}")
@@ -1302,7 +1302,7 @@ async def _sync_fills(db, row, s: dict, final: bool = False, apply: bool = True)
     if not ks:
         return 0
     ex = {e["odno"]: e for e in await _bk_exec(_local().date())}
-    params = json.loads(row.params)
+    params = pe.effective_params(json.loads(row.params), mk())
     if s["expected"] is None:
         s["expected"] = {}
     changed = 0
@@ -1386,7 +1386,7 @@ async def rebaseline(user_id: int) -> dict:
             await _sync_fills(db, row, s, apply=False)
             bal = await fetch_balance()
             before = mismatches(s, bal)
-            baseline(s, bal, json.loads(row.params))
+            baseline(s, bal, pe.effective_params(json.loads(row.params), mk()))
             _save(row, s)
             await audit(db, "baseline", "기준 다시 맞추기 — " + (", ".join(f"{m['name']} {m['app']}→{m['kis']}주" for m in before) or "차이 없음"), user_id)
             await db.commit()
@@ -1451,6 +1451,7 @@ async def overview(with_balance: bool = True) -> dict:
                                              for k, (d, lo, hi) in _limit_defs().items()},
             "params": json.loads(row.params),
             "param_meta": {k: {"default": d, "min": lo, "max": hi, "label": pe.PARAM_LABELS[k]} for k, (d, lo, hi) in pe.PARAMS.items()},
+            "strategy": pe.strategy_view(json.loads(row.params), mk()),
             "orders_today": int(sent_today), "window": market_window(),
             "last_proposal_day": row.last_proposal_day,
             "intraday": _intraday_view(s, limits), "last_error": row.last_error, "loop": dict(_g('_status')),

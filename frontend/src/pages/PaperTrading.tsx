@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import StrategyLine from "../components/StrategyLine";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, History, Play, RefreshCw, Trash2, Pause, Info, ChevronDown, ChevronUp, Square } from "lucide-react";
 import { paperApi, errMsg, type PaperParams } from "../api/client";
@@ -78,6 +79,17 @@ function ParamsForm({ cfg, value, onChange, sim }: { cfg: any; value: PaperParam
   if (!cfg) return null;
   return (
     <div style={{ marginTop: 8 }}>
+      {cfg.strategies && (
+        <label style={{ fontSize: 12, color: "var(--text-secondary)", display: "flex", flexDirection: "column", gap: 4, marginBottom: 8, maxWidth: 420 }}>
+          운용 방식
+          <select className="input" data-testid="param-strategy" value={value.strategy ?? ""}
+            onChange={(e) => onChange({ ...value, strategy: (e.target.value || null) as PaperParams["strategy"] })}>
+            <option value="">기본 — 국내 {cfg.strategies[cfg.default_strategy.KR]} · 미국 {cfg.strategies[cfg.default_strategy.US]} (추천)</option>
+            {Object.entries(cfg.strategies as Record<string, string>).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+          <span style={{ fontSize: 11, color: "var(--text-muted)" }}>지수 ETF(국내 {cfg.core_etf.KR.name} · 미국 {cfg.core_etf.US.name})는 손절·목표 없이 계속 보유. 반반의 AI 쪽은 상위 {cfg.rotation.max_positions}종목 {cfg.rotation.max_hold}거래일 교체·손절 {cfg.rotation.stop_pct}% (아래 고급 설정 대신)</span>
+        </label>
+      )}
       <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginBottom: 6 }} data-testid="improve-options">
         {Object.entries((cfg.options || {}) as Record<string, any>).filter(([, o]) => sim || !o.sim_only).map(([k, o]) => (
           <label key={k} style={{ fontSize: 12, color: "var(--text-secondary)", display: "flex", alignItems: "center", gap: 6 }}>
@@ -516,6 +528,7 @@ function AccountDetail({ id, onDeleted }: { id: number; onDeleted: () => void })
       {run.isSuccess && <p style={{ fontSize: 12, color: "var(--accent)", marginBottom: 8 }}>{(run.data as any)?.data?.message}</p>}
       {d.last_error && <p style={{ fontSize: 12, color: "var(--red)", marginBottom: 8 }} data-testid="account-error">⚠ {d.last_error}</p>}
       {d.price_error && <p style={{ fontSize: 12, color: "var(--yellow)", marginBottom: 8 }}>⚠ {d.price_error}</p>}
+      {d.strategy && <p style={{ marginBottom: 8 }}><StrategyLine st={d.strategy} /></p>}
       {!d.active && <p style={{ fontSize: 12, color: "var(--yellow)", marginBottom: 8 }}>자동 매매가 멈춰 있습니다 — 장 마감 후 판단·개장 체결·손절을 하지 않습니다</p>}
 
       <div style={statGrid}>
