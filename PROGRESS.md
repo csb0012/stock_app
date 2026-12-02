@@ -1360,12 +1360,18 @@ pull 후 패키지 목록이 바뀌었을 때:
   전체 점검 `bash scripts/check.sh` 통과 (pytest 416개 · 프론트 빌드 · 화면 테스트 94/94). 실제 KIS 모의투자 계좌에서 ETF 를 한도씩 나눠 사는지·미국 보유 종목 정리 주문이 나가는지는 **실서버 미검증**.
   AI 모의투자·KIS 판단 반영: 함 (판단 함수 decide 와 장중 손절이 같은 운용 방식 — AI 모의투자·KIS 국내·미국·과거 시뮬레이션 모두)
 
+### 2026-12-02 — 백엔드 자동 재시작을 app 폴더 변경에만 (`--reload-dir app`) (commit `TBD`)
+- 사용자: "app 폴더만 재시작 되게 바꿔줘" — 위 DB 손상 원인(코드·테스트를 고치는 동안 연달아 재시작되다 백테스트 저장 중 끊김) 줄이기
+- `docker-compose.yml`(Docker) · `start.bat`(직접 설치, CRLF 유지) · `docs/setup-local.md`·`CLAUDE.md` 수동 실행 명령에 `--reload-dir app`. 클라우드(docker-compose.cloud.yml)는 원래 --reload 없음
+- 검증: 이 PC Docker 백엔드를 다시 만들어 실행 명령에 `--reload-dir app` 확인 · `backend/tests/test_strategy.py` 를 건드려도 재시작 로그 없음 · /api/health 정상 ·
+  전체 점검 `bash scripts/check.sh` 통과 (pytest 416개 · 프론트 빌드 · 화면 테스트 94/94). AI 모의투자·KIS 판단 반영: 안 함 (실행 설정만)
+
 ## 알려진 이슈 / 확인 필요
 - [ ] **집 PC Docker DB 손상·복구 (2026-12-02 09:21)** — 코드 수정 중 백엔드가 `--reload` 로 여러 번 재시작되다 백테스트 저장 중에 끊겨
   `prediction_backtest` 표가 깨짐("database disk image is malformed"). 다른 표(회원·KIS 주문·모의투자·예측 기록·수급)는 정상.
   복구: 백엔드 멈춤 → 원본을 `backend/stock_app.db.corrupt-20261202` 로 보관 → 정상 표 전부 + 깨진 표의 읽히는 행 34,887개(못 읽은 rowid 146개)를 새 파일로 →
   integrity_check ok → 교체·재시작. 모자란 백테스트 행은 다음 백테스트가 다시 계산. 보관본은 확인 후 지워도 됨.
-  예방 후보: Windows 폴더를 연결한 SQLite 는 재시작·동시 접근에 약함 → 실행 중인 PC 에서 코드를 고칠 땐 백엔드를 먼저 멈추거나, `--reload-dir app`(tests 수정엔 재시작 안 함)·DB 를 Docker 볼륨으로 옮기기 검토.
+  예방: `--reload-dir app` 적용함(아래 작업 이력 — tests 수정엔 재시작 안 함). 남은 후보: 실행 중인 PC 에서 app 코드를 고칠 땐 백엔드를 먼저 멈추기 · DB 를 Docker 볼륨으로 옮기기.
   이 재시작으로 운용 방식 코드가 테스트·push 전에 적용돼 09:33 KIS 국내가 KODEX 200 58주를 자동 매수함 (반반 규칙대로)
 - [ ] **운용 방식 (2026-12-02)** — 백엔드를 다시 켜면 바로 적용: 다음 장 마감 판단부터 KIS 국내는 KODEX 200 을 1회 한도(200만 원)씩 하루 한 번 사서 50% 까지,
   AI 쪽은 10종목 20일 교체 · KIS 미국(켜져 있으면)과 AI 모의투자 미국 계좌는 보유 종목을 팔고 SPY 로. 1회 한도를 올리면 더 빨리 채워짐(KIS 설정).

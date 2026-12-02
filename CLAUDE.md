@@ -34,7 +34,7 @@ git pull origin claude/dazzling-darwin-et76zj
 cd C:\claude\stock_app
 .venv\Scripts\Activate
 cd backend
-python -m uvicorn app.main:app --reload --port 8000
+python -m uvicorn app.main:app --reload --reload-dir app --port 8000
 
 # 프론트엔드 (별도 터미널)
 cd C:\claude\stock_app\frontend

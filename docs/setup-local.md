@@ -95,7 +95,7 @@ C:\claude\stock_app\
 cd C:\claude\stock_app
 .venv\Scripts\Activate
 cd backend
-python -m uvicorn app.main:app --reload --port 8000
+python -m uvicorn app.main:app --reload --reload-dir app --port 8000
 ```
 ```powershell
 cd C:\claude\stock_app\frontend
