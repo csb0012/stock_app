@@ -223,7 +223,7 @@ const GROUPS: { key: Group; label: string; match: (x: any) => boolean }[] = [
 const REFRESH_SEC = 15;
 
 export default function Recommendations() {
-  const [tab, setTab] = useState<"long" | "short">("short");  // 단기/스윙이 기본
+  const [tab, setTab] = useState<"long" | "short">("long");  // 장기가 기본 (2026-12-02 — 과거 검증을 통과한 쪽)
   const [group, setGroup] = useState<Group>("KR");
   const [sort, setSort] = useState<Sort>("default");
 
@@ -316,17 +316,22 @@ export default function Recommendations() {
       </div>
       )}
 
-      {/* 단기/장기 탭 (단기/스윙 먼저) */}
-      <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
-        <button className={`btn ${tab === "short" ? "btn-primary" : "btn-ghost"}`} onClick={() => { setTab("short"); setSort("default"); }}>
-          <Zap size={14} />
-          단기/스윙 추천
-        </button>
+      {/* 장기/단기 탭 — 장기(검증 통과) 먼저 */}
+      <div style={{ display: "flex", gap: 8, marginBottom: 6, flexWrap: "wrap" }}>
         <button className={`btn ${tab === "long" ? "btn-primary" : "btn-ghost"}`} onClick={() => { setTab("long"); setSort("default"); }}>
           <TrendingUp size={14} />
-          장기투자 추천
+          장기투자 추천 <span style={{ fontSize: 10, opacity: 0.8 }}>✓검증</span>
+        </button>
+        <button className={`btn ${tab === "short" ? "btn-primary" : "btn-ghost"}`} onClick={() => { setTab("short"); setSort("default"); }}>
+          <Zap size={14} />
+          단기/스윙 추천 <span style={{ fontSize: 10, opacity: 0.8 }}>참고용</span>
         </button>
       </div>
+      <p data-testid="recs-basis" style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 12 }}>
+        {tab === "long"
+          ? "기준: 국내 = 장기 순위(1년 모멘텀·안정성·52주 고점 근접) — 20년 검증 통과, AI 모의투자·KIS 국내 '반반(장기)' 와 같은 기준. 미국은 검증을 통과한 순위가 없어 과거 보유 통계만."
+          : "기준: 다음 거래일 상승 확률 — 과거 적중 국내 약 56%·미국 약 51% (동전 던지기 50%) 라 수익 기준으로는 참고용. 급등주 방식은 다시 검증 중."}
+      </p>
 
       {/* 분류 + 정렬 */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>

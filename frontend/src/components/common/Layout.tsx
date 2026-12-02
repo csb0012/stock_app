@@ -5,47 +5,37 @@ import { useQuery } from "@tanstack/react-query";
 import { marketApi, authApi } from "../../api/client";
 import ThemeToggle from "./ThemeToggle";
 import {
-  LayoutDashboard, TrendingUp, Star, Calendar,
-  LogOut, BarChart2, Briefcase, ClipboardCheck, UserCircle, Layers, Radar, Menu, X, Gauge, Bot, Crown, Landmark, Users, Gem, ArrowLeftRight,
+  LayoutDashboard, TrendingUp, Star,
+  LogOut, BarChart2, UserCircle, Menu, X, Bot, Crown, Landmark,
 } from "lucide-react";
 import ChatWidget from "./ChatWidget";
 import Toaster from "./Toast";
+import HubTabs, { HUBS } from "./HubTabs";
 
-const navItems = [
-  { to: "/", icon: LayoutDashboard, label: "대시보드" },
-  { to: "/recommendations", icon: TrendingUp, label: "AI 추천" },
-  { to: "/screener", icon: BarChart2, label: "종목탐색" },
-  { to: "/themes", icon: Layers, label: "테마별 주식" },
-  { to: "/quant", icon: Gauge, label: "퀀트 점수" },
-  { to: "/accumulation", icon: Radar, label: "매집 탐지" },
-  { to: "/gurus", icon: Users, label: "투자 대가" },
-  { to: "/value", icon: Gem, label: "가치주 찾기" },
-  { to: "/flows", icon: ArrowLeftRight, label: "수급 동향" },
-  { to: "/watchlist", icon: Star, label: "관심종목" },
-  { to: "/portfolio", icon: Briefcase, label: "투자종목" },
-  { to: "/paper", icon: Bot, label: "AI 모의투자" },
-  { to: "/predictions", icon: ClipboardCheck, label: "예측 검증" },
-  { to: "/calendar", icon: Calendar, label: "경제캘린더" },
-];
+// 사이드바 = 묶음 5개 (2026-12-02 개편). 묶음 안 화면은 본문 위 탭(HubTabs) — 예전 주소(/quant 등)는 그대로 열림
+const ICONS: Record<string, any> = { market: LayoutDashboard, recs: TrendingUp, find: BarChart2, mine: Star, ai: Bot };
+const navItems = HUBS.map((h) => ({ to: h.tabs[0].to, icon: ICONS[h.key], label: h.label, paths: h.tabs.map((t) => t.to) }));
 // 관리자만 보이는 메뉴 (일반 사용자 메뉴와 따로)
 const adminItems = [
   { to: "/admin", icon: Crown, label: "관리자" },
   { to: "/kis", icon: Landmark, label: "KIS 모의투자 주문" },
 ];
 
-function NavItem({ to, icon: Icon, label }: { to: string; icon: any; label: string }) {
+function NavItem({ to, icon: Icon, label, paths }: { to: string; icon: any; label: string; paths?: string[] }) {
+  const { pathname } = useLocation();
+  const inHub = !!paths?.includes(pathname);   // 묶음 안 다른 탭 화면에서도 메뉴가 켜져 보이게
   return (
     <NavLink
       to={to}
       end={to === "/"}
-      style={({ isActive }) => ({
+      style={({ isActive: own }) => { const isActive = own || inHub; return {
         display: "flex", alignItems: "center", gap: 10,
         padding: "9px 12px", borderRadius: 7, textDecoration: "none",
         fontSize: 13, fontWeight: 500, transition: "all 0.15s",
         background: isActive ? "var(--bg-hover)" : "transparent",
         color: isActive ? "var(--text-primary)" : "var(--text-secondary)",
         borderLeft: isActive ? "2px solid var(--accent)" : "2px solid transparent",
-      })}
+      }; }}
     >
       <Icon size={16} />
       {label}
@@ -125,6 +115,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               <NavLink to="/mypage#password" style={{ color: "var(--accent)", fontWeight: 600 }}>마이페이지에서 비밀번호 바꾸기 →</NavLink>
             </div>
           )}
+          <HubTabs path={location.pathname} />
           {children}
         </div>
       </main>

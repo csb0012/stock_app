@@ -87,7 +87,7 @@ pull 후 패키지 목록이 바뀌었을 때:
 ### 테스트 (개발용 — 앱 실행엔 필요 없음)
 - 전체 점검(push 전): 저장소 루트에서 `bash scripts/check.sh` (백엔드 import → pytest → 프론트 빌드 → 화면 테스트). 화면 테스트 빼기: `SKIP_E2E=1 bash scripts/check.sh`
 - 백엔드 테스트만: `cd backend` → `pip install -r requirements-dev.txt`(처음 한 번, pytest) → `python -m pytest` (외부 API·실제 DB 안 씀)
-- 화면 테스트만: `cd frontend` → `npm run build` → `node e2e/smoke.mjs` (Playwright 필요: `npm i -D playwright` + `npx playwright install chromium` — 클라우드 개발 환경엔 이미 있음). 스크린샷: `E2E_SHOTS=폴더 node e2e/smoke.mjs`
+- 화면 테스트만: `cd frontend` → `npm run build` → `node e2e/smoke.mjs` (Playwright 필요: `npm i -D playwright` + `npx playwright install chromium` — 클라우드 개발 환경엔 이미 있음). 스크린샷: `E2E_SHOTS=폴더 node e2e/smoke.mjs` · 하나만: `E2E_ONLY=테스트이름일부 node e2e/smoke.mjs`
 
 ### 클라우드 서버 (24시간, `docs/setup-cloud.md`)
 - 처음 설치: 서버에서 `cd ~/stock_app && bash deploy/setup-server.sh`
@@ -1433,6 +1433,18 @@ pull 후 패키지 목록이 바뀌었을 때:
   실제 서버(집 PC Docker)로 호출: `GET /api/stocks/recommendations/longterm` 66초(첫 계산) · 국내 35(고정 25 + 순위 상위 10) · 1위 롯데렌탈(778종목 중) · 미국 25 long_rank 없음 ·
   `GET /api/kis/status?market=KR` 운용 방식 '반반(장기)'(기본). 주문은 보내지 않음.
   AI 모의투자·KIS 판단 반영: 함 — 국내 기본 운용 방식이 바뀜 (탭 순서는 표시 전용)
+
+### 2026-12-02 — 사이트 개편 1단계: 사이드바 14개 → 5개 묶음 · 검증/참고용 표시 · 장기 추천을 기본으로
+- 사용자 요청: "앱이 뭔가 잘못된 느낌 — 장투·급등주가 나눠진 것 같지도 않고 기준도 애매함, 필요 없어 보이는 건 지우고 다시 만들어 봐 (판단은 너가, 목적 = 수익률 최대)" · 순서 = 메뉴 정리 먼저 → 급등주
+- 판단: AI 판단에 쓰이는 화면(퀀트·가치주·매집·수급·투자 대가·관심종목)은 데이터가 점수·후보로 들어가므로 **지우지 않고 묶음 안 탭으로** 옮김. 테마도 급등주(업종 흐름) 시험에 쓸 수 있어 탭으로 남김.
+  - 사이드바: 대시보드(시장 요약·경제 캘린더) · AI 추천 · 종목 찾기(종목 검색·퀀트 점수 ✓검증·가치주 ✓검증·매집 탐지·수급·투자 대가·테마 = 참고용) · 내 종목(관심·투자종목) · AI 모의투자·검증(모의투자·예측 검증)
+  - 각 탭 아래 한 줄: 그 화면이 AI 판단에 어떻게 쓰이는지 + 과거 검증 결과 (`components/common/HubTabs.tsx`). 예전 주소(/quant 등) 그대로 열림
+  - AI 추천: '장기투자 추천 ✓검증' 을 첫 탭·기본으로, '단기/스윙 추천'은 '참고용' (다음 날 확률 적중 국내 약 56%·미국 약 51%) + 기준 한 줄
+- 사용자 질문 "하이닉스·LS ELECTRIC 이 2일 올랐는데": 실제 일봉으로 확인 — 하이닉스 2026-06-22 고점 2,919,000 → 1,284,000(−56%), 삼성전자 −46% · LS ELECTRIC −53% 라
+  장기 순위(고점 근접·안정성)에선 300위권. 2일 반등은 장기 순위로 잡는 대상이 아님 → 급등주 쪽(2단계)에서 업종 흐름·거래량 돌파·실적 상향을 국장·미장 같이 시험하기로
+- 고침: 탈퇴 직후 로그인 화면 알림이 가끔 사라지던 것(화면 이동 state 와 로그아웃이 겹침) → sessionStorage 예비본 (화면 테스트가 여러 번 중 한 번 실패하던 것)
+- 검증: 전체 점검 `bash scripts/check.sh` 통과 (pytest 438개 · 프론트 빌드 · 화면 테스트 96/96, 연속 여러 번 돌려 탈퇴 테스트 확인). 화면 테스트 갱신(사이드바 묶음 5개·예전 메뉴 없음·종목 찾기 탭 7개·퀀트 탭 설명·다른 탭에서 메뉴 켜짐 · 휴대폰 메뉴 · 단기 탭 주간거래) · `E2E_ONLY=이름` 으로 화면 테스트 하나만 돌리기.
+  AI 모의투자·KIS 판단 반영: 안 함 (화면 구성만 — 판단 함수·데이터 그대로)
 
 ## 알려진 이슈 / 확인 필요
 - [ ] **장기 AI 실서버 미검증 (2026-12-02)** — 국내 전 종목 장기 순위(`longpick.kr_table`, kr_daily.pkl 약 3년 일봉)와 KIS 주문은 가짜 데이터·과거 시뮬레이션으로만 확인.

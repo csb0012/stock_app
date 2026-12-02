@@ -115,6 +115,7 @@ async function withPage(opts, fn) {
 }
 
 async function test(name, opts, fn) {
+  if (process.env.E2E_ONLY && !name.includes(process.env.E2E_ONLY)) return;   // 하나만 돌려 보기: E2E_ONLY=이름 일부
   const t0 = Date.now();
   try {
     await withPage(opts, fn);
@@ -136,13 +137,21 @@ const text = (page) => page.locator("body").innerText();
 
 // ---------------- 테스트 ----------------
 async function run() {
-  await test("사이드바: 종목검색 메뉴 없음 + 미국 주간거래 상태, /search → 종목탐색", {}, async (page) => {
+  await test("사이드바: 묶음 5개(종목 찾기 등) + 탭 · 미국 주간거래 상태, /search → 종목 찾기", {}, async (page) => {
     await page.goto(`${BASE}/search`);
     await page.waitForURL(/\/screener$/);
     await page.getByText("주간거래 중 (~18:00)").waitFor();
-    const nav = await page.locator(".sidebar").innerText();
-    expect(!nav.includes("종목검색"), "사이드바에 종목검색이 남아 있음");
-    expect(nav.includes("종목탐색"), "사이드바에 종목탐색이 없음");
+    const nav = await page.locator(".sidebar nav").innerText();
+    for (const t of ["대시보드", "AI 추천", "종목 찾기", "내 종목", "AI 모의투자·검증"]) expect(nav.includes(t), `사이드바에 '${t}' 없음: ${nav}`);
+    for (const t of ["퀀트 점수", "매집 탐지", "테마별 주식", "수급 동향", "경제캘린더"]) expect(!nav.includes(t), `사이드바에 '${t}' 가 남아 있음`);
+    const tabs = await page.getByTestId("hub-tabs").innerText();
+    for (const t of ["종목 검색", "퀀트 점수", "가치주", "매집 탐지", "수급", "투자 대가", "테마"]) expect(tabs.includes(t), `종목 찾기 탭에 '${t}' 없음`);
+    await page.getByTestId("hub-tabs").getByText("퀀트 점수").click();
+    await page.waitForURL(/\/quant$/);
+    await page.getByTestId("hub-note").filter({ hasText: "AI 점수의 35%" }).waitFor({ timeout: 5000 });   // 퀀트 탭 설명
+    const active = await page.locator(".sidebar nav a", { hasText: "종목 찾기" }).evaluate((e) => getComputedStyle(e).borderLeftColor);
+    const idle = await page.locator(".sidebar nav a", { hasText: "내 종목" }).evaluate((e) => getComputedStyle(e).borderLeftColor);
+    expect(active !== idle, "다른 탭 화면에서 '종목 찾기' 메뉴가 켜져 보이지 않음");
   });
 
   await test("종목탐색: 검색 → 상세 카드(주간거래·매입가/목표가/손절가·지표·뉴스)", {}, async (page) => {
@@ -250,8 +259,8 @@ async function run() {
     await page.waitForTimeout(300);
     expect((await page.locator(".sidebar").boundingBox()).x >= 0, "☰ 눌러도 메뉴가 안 열림");
     await shot(page, "mobile-menu-open");
-    await page.locator(".sidebar").getByText("경제캘린더").click();
-    await page.waitForURL(/\/calendar$/);
+    await page.locator(".sidebar").getByText("AI 모의투자·검증").click();
+    await page.waitForURL(/\/paper$/);
     await page.waitForTimeout(300);
     expect((await page.locator(".sidebar").boundingBox()).x < 0, "화면을 옮겼는데 메뉴가 안 닫힘");
   });
@@ -1452,7 +1461,9 @@ async function run() {
     page.once("dialog", (d) => d.accept());
     await btn.click();
     await page.waitForURL(/\/login$/);
-    await page.getByTestId("login-notice").waitFor();
+    await page.getByTestId("login-notice").waitFor({ timeout: 8000 }).catch(async (e) => {
+      throw new Error(`탈퇴 후 로그인 화면 알림이 안 보임 — url=${page.url()} body=${(await page.locator("body").innerText()).slice(0, 300)} calls=${api.calls.slice(-6).map((c) => c.key).join(",")}`);
+    });
     expect(!(await page.evaluate(() => localStorage.getItem("token"))), "탈퇴 후 토큰이 남아 있음");
   });
 
@@ -1465,6 +1476,7 @@ async function run() {
 
   await test("AI 추천 · 투자종목: 미국 종목 주간거래 표시", {}, async (page) => {
     await page.goto(`${BASE}/recommendations`);
+    await page.getByRole("button", { name: /단기\/스윙/ }).click();
     await page.getByRole("button", { name: /미국/ }).first().click();
     await page.getByText("브로드컴").first().waitFor();
     expect(await page.getByTestId("daytime-price").count() >= 1, "AI 추천 카드에 주간거래 가격 없음");
