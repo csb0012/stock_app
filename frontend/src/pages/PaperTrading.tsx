@@ -85,9 +85,10 @@ function ParamsForm({ cfg, value, onChange, sim }: { cfg: any; value: PaperParam
           <select className="input" data-testid="param-strategy" value={value.strategy ?? ""}
             onChange={(e) => onChange({ ...value, strategy: (e.target.value || null) as PaperParams["strategy"] })}>
             <option value="">기본 — 국내 {cfg.strategies[cfg.default_strategy.KR]} · 미국 {cfg.strategies[cfg.default_strategy.US]} (추천)</option>
-            {Object.entries(cfg.strategies as Record<string, string>).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            {Object.entries(cfg.strategies as Record<string, string>).map(([k, v]) => <option key={k} value={k}>{v}{cfg.strategy_markets?.[k] ? ` (${cfg.strategy_markets[k].map((m: string) => m === "KR" ? "국내" : "미국").join("·")}만)` : ""}</option>)}
           </select>
-          <span style={{ fontSize: 11, color: "var(--text-muted)" }}>지수 ETF(국내 {cfg.core_etf.KR.name} · 미국 {cfg.core_etf.US.name})는 손절·목표 없이 계속 보유. 반반의 AI 쪽은 상위 {cfg.rotation.max_positions}종목 {cfg.rotation.max_hold}거래일 교체·손절 {cfg.rotation.stop_pct}% (아래 고급 설정 대신)</span>
+          <span style={{ fontSize: 11, color: "var(--text-muted)" }}>지수 ETF(국내 {cfg.core_etf.KR.name} · 미국 {cfg.core_etf.US.name})는 손절·목표 없이 계속 보유. 반반의 AI 쪽은 상위 {cfg.rotation.max_positions}종목 {cfg.rotation.max_hold}거래일 교체·손절 {cfg.rotation.stop_pct}%.
+            {cfg.long && ` 장기 AI 는 장기 순위(${cfg.long.factors.join("·")}) 상위 ${cfg.long.top}종목, ${cfg.long.keep}위 밖이면 교체, 손절 없음.`} (아래 고급 설정 대신)</span>
         </label>
       )}
       <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginBottom: 6 }} data-testid="improve-options">
@@ -230,7 +231,7 @@ function PositionsTable({ positions, market, testid }: { positions: any[]; marke
               <strong style={{ color: pctColor(p.ret_pct) }}>{pct(p.ret_pct)}</strong>
             </div>
             <div style={rowSub}>{p.qty.toLocaleString()}주 · 매입 {fmtPrice(p.avg_price, market)} → 현재 {fmtPrice(p.last, market)}</div>
-            <div style={rowSub}>손절 <span style={{ color: "var(--red)" }}>{fmtPrice(p.stop, market)}</span> · 목표 <span style={{ color: "var(--green)" }}>{fmtPrice(p.target, market)}</span> · 보유 {p.hold_days}일</div>
+            <div style={rowSub}>{p.no_exit ? "손절·목표 없음 (계속 보유)" : <>손절 <span style={{ color: "var(--red)" }}>{fmtPrice(p.stop, market)}</span> · 목표 <span style={{ color: "var(--green)" }}>{fmtPrice(p.target, market)}</span></>} · 보유 {p.hold_days}일</div>
             {p.reason && <div style={{ fontSize: 11.5, color: "var(--text-secondary)", lineHeight: 1.5 }}>{p.reason}</div>}
           </div>
         ))}
@@ -253,8 +254,8 @@ function PositionsTable({ positions, market, testid }: { positions: any[]; marke
               <td style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>{fmtPrice(p.avg_price, market)}</td>
               <td style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>{fmtPrice(p.last, market)}</td>
               <td style={{ padding: "6px 8px", fontWeight: 600, color: pctColor(p.ret_pct) }}>{pct(p.ret_pct)}</td>
-              <td style={{ padding: "6px 8px", whiteSpace: "nowrap", color: "var(--red)" }}>{fmtPrice(p.stop, market)}</td>
-              <td style={{ padding: "6px 8px", whiteSpace: "nowrap", color: "var(--green)" }}>{fmtPrice(p.target, market)}</td>
+              <td style={{ padding: "6px 8px", whiteSpace: "nowrap", color: p.no_exit ? "var(--text-muted)" : "var(--red)" }}>{p.no_exit ? "없음" : fmtPrice(p.stop, market)}</td>
+              <td style={{ padding: "6px 8px", whiteSpace: "nowrap", color: p.no_exit ? "var(--text-muted)" : "var(--green)" }}>{p.no_exit ? "없음" : fmtPrice(p.target, market)}</td>
               <td style={{ padding: "6px 8px" }}>{p.hold_days}일</td>
             </tr>
           ))}

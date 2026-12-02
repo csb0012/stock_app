@@ -30,6 +30,9 @@ def _no_external_security_calls(monkeypatch, tmp_path):
     # 퀀트 과거 기록은 퀀트 계산(accumulation._quant_sync)마다 저장됨 — 테스트가 실제 app/data 에 쓰지 않게
     from app.services import accumulation
     monkeypatch.setattr(accumulation, "_QHIST", tmp_path / "quant_hist.pkl")
+    # 장기 AI 국내 전 종목 순위는 실제 app/data/kr_daily.pkl 을 읽음 → 테스트에선 없음 (필요한 테스트가 직접 가짜로)
+    from app.services import longpick
+    monkeypatch.setattr(longpick, "kr_table", lambda: {})
     # 한국은행 홈페이지·Google 뉴스는 테스트에서 실제로 부르지 않음 (필요한 테스트가 직접 가짜로 바꿈)
     from app.services import bok, news
 
@@ -112,6 +115,8 @@ def api_client(monkeypatch):
     for r in (watchlist.router, portfolio.router, stocks.router, market.router, signals_route.router):
         app.include_router(r, prefix="/api")
     app.dependency_overrides[get_db] = _db
+    from app.services import papertrade as _pt
+    monkeypatch.setattr(_pt, "AsyncSessionLocal", Session)   # 실시간 판단 후보(관심·투자종목)도 메모리 DB 에서 (실제 DB 파일을 읽지 않게)
     app.dependency_overrides[get_current_user] = lambda: user
     # 예측 기록은 부가 기능 — 테스트에선 DB 에 안 씀
     from app.services import prediction_log

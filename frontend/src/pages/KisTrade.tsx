@@ -298,7 +298,7 @@ export default function KisTrade() {
                         <strong className={h.pnl_pct >= 0 ? "up" : "down"}>{h.pnl_pct >= 0 ? "+" : ""}{h.pnl_pct.toFixed(2)}%</strong>
                       </div>
                       <div style={mSub}>{h.qty.toLocaleString()}주 · 평균 {won(h.avg)} → 현재 {won(h.price)}</div>
-                      <div style={mSub}>손절 {won(h.stop)} · 목표 {won(h.target)} · 보유 {h.hold_days ?? "-"}일{h.hard_stop ? ` · 강제 손절 ${won(h.hard_stop)}` : ""}</div>
+                      <div style={mSub}>{h.no_exit ? "손절·목표 없음 (계속 보유)" : `손절 ${won(h.stop)} · 목표 ${won(h.target)}`} · 보유 {h.hold_days ?? "-"}일{h.hard_stop ? ` · 강제 손절 ${won(h.hard_stop)}` : ""}</div>
                       {aiTags(h)}
                     </div>
                   ))}
@@ -313,7 +313,7 @@ export default function KisTrade() {
                           <td>{h.name} <span style={{ color: "var(--text-muted)" }}>{h.symbol}</span>{aiTags(h)}</td>
                           <td className="num">{h.qty.toLocaleString()}</td><td className="num">{won(h.avg)}</td><td className="num">{won(h.price)}</td>
                           <td className={`num ${h.pnl_pct >= 0 ? "up" : "down"}`}>{h.pnl_pct >= 0 ? "+" : ""}{h.pnl_pct.toFixed(2)}%</td>
-                          <td className="num" title={h.hard_stop ? `강제 손절선 ${won(h.hard_stop)}` : undefined}>{won(h.stop)}</td><td className="num">{won(h.target)}</td><td className="num">{h.hold_days ?? "-"}</td>
+                          <td className="num" title={h.hard_stop ? `강제 손절선 ${won(h.hard_stop)}` : undefined}>{h.no_exit ? "없음" : won(h.stop)}</td><td className="num">{h.no_exit ? "없음" : won(h.target)}</td><td className="num">{h.hold_days ?? "-"}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -643,7 +643,8 @@ function ConfigCard({ s, onSaved }: { s: any; onSaved: () => void }) {
             <option value="">기본 — {s.strategy.options[s.strategy.default]} (추천)</option>
             {Object.entries(s.strategy.options as Record<string, string>).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
-          <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>반반·지수 ETF 를 고르면 아래 손절·목표·보유일 대신 정해진 규칙(ETF 는 계속 보유, AI 쪽은 10종목 20거래일 교체·손절 25%)을 씀</span>
+          <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>반반·지수 ETF·장기 AI 를 고르면 아래 손절·목표·보유일 대신 정해진 규칙을 씀 (ETF 는 계속 보유 · 반반 AI 쪽은 10종목 20거래일 교체·손절 25% ·
+            장기 AI 는 장기 순위 상위 10종목, 20위 밖이면 교체, 손절 없음 — 국내만)</span>
         </label>
       )}
       {groups.map(([t, d, keys]) => <Group key={t} title={t} desc={d} testid="kis-config-group">{keys.map(limitField)}</Group>)}

@@ -959,10 +959,36 @@ async function run() {
     expect(b.params.strategy === "ai", `저장 요청 strategy: ${JSON.stringify(b.params)}`);
   });
 
+  await test("장기 AI: KIS 국내 반반(장기) 표시 · 장기 종목은 손절·목표 없음 · 방식 저장", { api: adminApi({
+    "GET /api/kis/status": { ...KF.KIS_STATUS,
+      strategy: { key: "half_long", label: "반반(장기) — 지수 ETF 50% + 장기 AI 50%", default: "half", is_default: false,
+        options: { ai: "AI 종목 매매", etf: "지수 ETF 보유", half: "반반 — 지수 ETF 50% + AI 종목 교체 50%", long: "장기 AI — 장기 순위 상위 10종목 보유", half_long: "반반(장기) — 지수 ETF 50% + 장기 AI 50%" },
+        core: { symbol: "069500", name: "KODEX 200", share: 50 }, rotation: null, long: { top: 10, keep: 20, factors: ["1년 모멘텀", "안정성", "52주 고점 근접"] } },
+      balance: { ...KF.KIS_STATUS.balance, holdings: [{ ...KF.KIS_STATUS.balance.holdings[0], no_exit: true }] } },
+    "PUT /api/kis/config": { limits: KF.KIS_STATUS.limits, params: KF.KIS_STATUS.params, message: "설정을 저장했습니다" } }) }, async (page, api) => {
+    await page.goto(`${BASE}/kis`);
+    const line = await page.getByTestId("kis-status").getByTestId("strategy-line").innerText();
+    for (const t of ["반반(장기)", "KODEX 200(069500) 50%", "장기 순위(1년 모멘텀·안정성·52주 고점 근접) 상위 10종목", "20위 밖으로 밀리면 교체", "손절·목표가·보유일 없음"])
+      expect(line.includes(t), `운용 방식 줄에 '${t}' 없음: ${line}`);
+    expect(!line.includes("거래일 교체"), `장기 AI 인데 20일 교체 문구: ${line}`);
+    const st = await page.getByTestId("kis-status").innerText();
+    expect(!st.includes("176,700"), "장기 종목인데 손절가가 보임");
+    const cfg = page.getByTestId("kis-config");
+    const sel = cfg.getByTestId("kis-strategy");
+    expect((await sel.innerText()).includes("장기 AI — 장기 순위 상위 10종목 보유"), "장기 AI 옵션 없음");
+    await sel.selectOption("long");
+    await cfg.getByLabel("설정 2단계 코드").fill("998877");
+    await cfg.getByRole("button", { name: "저장" }).click();
+    await page.getByText("설정을 저장했습니다").waitFor();
+    const b = JSON.parse(api.calls.find((c) => c.key === "PUT /api/kis/config").body);
+    expect(b.params.strategy === "long", `저장 요청 strategy: ${JSON.stringify(b.params)}`);
+  });
+
   await test("운용 방식: AI 모의투자 계좌에 미국 SPY 보유 표시 · 계좌 만들 때 방식 고르기", { api: makeApi({
-    "GET /api/paper/config": { ...PF.PAPER_CONFIG, strategies: { ai: "AI 종목 매매", etf: "지수 ETF 보유", half: "반반 — 지수 ETF 50% + AI 종목 교체 50%" },
+    "GET /api/paper/config": { ...PF.PAPER_CONFIG, strategies: { ai: "AI 종목 매매", etf: "지수 ETF 보유", half: "반반 — 지수 ETF 50% + AI 종목 교체 50%", long: "장기 AI — 장기 순위 상위 10종목 보유" },
       default_strategy: { KR: "half", US: "etf" }, core_etf: { KR: { symbol: "069500", name: "KODEX 200" }, US: { symbol: "SPY", name: "SPDR S&P 500 ETF" } },
-      rotation: { max_positions: 10, stop_pct: 25, take_pct: 100, max_hold: 20 } },
+      rotation: { max_positions: 10, stop_pct: 25, take_pct: 100, max_hold: 20 }, strategy_markets: { long: ["KR"] },
+      long: { top: 10, keep: 20, factors: ["1년 모멘텀", "안정성", "52주 고점 근접"] } },
     "GET /api/paper/accounts/1": { ...PF.PAPER_ACCOUNT, strategy: { key: "etf", label: "지수 ETF 보유", default: "etf", is_default: true, options: { ai: "AI 종목 매매", etf: "지수 ETF 보유", half: "반반 — 지수 ETF 50% + AI 종목 교체 50%" }, core: { symbol: "SPY", name: "SPDR S&P 500 ETF", share: 100 }, rotation: null } } }) }, async (page) => {
     await page.goto(`${BASE}/paper`);
     const d = page.getByTestId("account-detail");
@@ -974,6 +1000,7 @@ async function run() {
     await sel.waitFor();
     const opts = await sel.innerText();
     expect(opts.includes("기본 — 국내 반반") && opts.includes("미국 지수 ETF 보유") && opts.includes("AI 종목 매매"), `방식 고르기: ${opts}`);
+    expect(opts.includes("장기 AI — 장기 순위 상위 10종목 보유 (국내만)"), `장기 AI 옵션(국내만): ${opts}`);
   });
 
   await test("KIS 모의투자: AI 자동 매매 켜짐 표시 · 끄기 체크(2단계 저장) · KIS 키 사용 기록", { api: adminApi({

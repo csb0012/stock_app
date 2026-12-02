@@ -190,7 +190,7 @@ services/
                    + 한국은행 금통위 (_bok_events, country KR, BOK 해설) + 이벤트 관련 뉴스(_attach_news: 오늘 −3일~+1일 일정에 Google 뉴스 한국어 7일, news.TRUSTED_KR 만, 30분 캐시)
   paper_engine.py— AI 모의투자 계산만 (DB·외부 호출 없음).
                    **운용 방식**(2026-12-02, `STRATEGIES`·`effective_params`): 'etf' 지수 ETF(`CORE_ETF` KODEX 200·SPY) 계속 보유 / 'half' ETF 50% + AI 쪽 `ROTATION`
-                   (10종목·20거래일 교체·손절 25%·목표·추격·추세 필터·확률 조건 없음) / 'ai' 예전 방식. 기본 `DEFAULT_STRATEGY` 국내 half·미국 etf (계좌 params.strategy=None).
+                   (10종목·20거래일 교체·손절 25%·목표·추격·추세 필터·확률 조건 없음) / 'long'·'half_long' 장기 AI(`LONG` — 행의 lrank 상위 10종목, keep_rank 20 밖이면 교체, hold_long = 손절·목표·시장 상태 제한 없음, 국내만 `STRATEGY_MARKETS`·`strategy_options`) / 'ai' 예전 방식. 기본 `DEFAULT_STRATEGY` 국내 half·미국 etf (계좌 params.strategy=None). no_exit(sym, params) = 화면 '손절·목표 없음'.
                    decide·simulate·live_exit·intraday_exit(sym)이 같은 규칙 — 지수 ETF 는 점수·보유일·손절로 안 팖. AI 점수 = 상승확률 45%(규칙 점수, 실시간은 학습 모델 포함 AI 추천 확률) + 퀀트 종합 백분위 35%
                    (요인 비중은 그날 결과가 확정된 과거로만, 20거래일마다) + 매집 20%(40점 초과분).
                    개선 옵션(기본 켬): adaptive = 세 신호 비중을 최근 120거래일 IC(10거래일 뒤 수익률, 확정일 ≤ 판단일만)로 20거래일마다 + 고정 비중과 반반(축소),
@@ -209,6 +209,9 @@ services/
                    실시간 계좌(사용자당 5개): 만들면 바로 판단(장중이면 바로 현재가 체결), loop() 1분마다 — 개장 1분 뒤 대기 주문 체결, 장중 5분마다 손절·목표,
                    장 마감 15분 뒤 판단(실패 시 30분 뒤 재시도, 같은 날 자동 판단 중복 안 함). 실시간 대상 = 후보 + 내 관심·투자종목 + (국내) 전 종목 퀀트·매집 상위 + 보유.
                    계좌별 asyncio 잠금으로 state 를 순서대로 고침. 오늘 미완성 봉은 판단에서 뺌(_closed_only)
+  longpick.py    — 장기 AI 순위 (운용 방식 long·half_long, 국내만 — MARKETS): 1년 모멘텀(최근 1개월 뺌)·1년 안정성·52주 고점 근접 백분위 평균.
+                   factor_frame(일봉, 253개↑) · rank_table(거래대금 하한 KR 10억) · panel(시뮬레이션용 날짜별 순위, 미래 데이터 없음) ·
+                   kr_table(accumulation 의 kr_daily.pkl 전 종목, 파일이 바뀔 때만 다시 계산) · reason(매수 사유). paper_engine.decide 가 lrank 로 사고팖
   longterm.py    — 장기 보유 분석: 월봉(국내 KIS 수정주가·배당 제외 / 미국·지수 yfinance 배당 포함)으로 모든 달을 '산 달'로 놓고
                    1·3·5·10년(계산은 1~20년) 보유 수익률 → 이익 확률·하위10%/중간/상위10%·최악·최고·지수보다 나은 비율,
                    보유 기간 제안(그 기간 '이상' 모두 90%↑ / 손실 0 인 가장 짧은 기간), 최대 낙폭·회복 기간, 장기 점수

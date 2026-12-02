@@ -1438,7 +1438,7 @@ async def set_config(user_id: int, limits: dict | None, params: dict | None) -> 
         row = await _row(db)
         old_l, old_p = _limits(row), json.loads(row.params)
         new_l = clean_limits(limits, old_l) if limits is not None else old_l
-        new_p = pe.clean_params({**old_p, **params}) if params is not None else old_p
+        new_p = pe.clean_params({**old_p, **params}, mk()) if params is not None else old_p
         row.limits, row.params = json.dumps(new_l), json.dumps(new_p, ensure_ascii=False)
         diff = [f"{_limit_labels().get(k) or pe.PARAM_LABELS.get(k, k)} {old.get(k)}→{v}"
                 for old, new in ((old_l, new_l), (old_p, new_p)) for k, v in new.items() if old.get(k) != v]
@@ -1530,6 +1530,7 @@ async def overview(with_balance: bool = True) -> dict:
                     m = meta.get(h["symbol"]) or {}
                     h["stop"], h["target"], h["hold_days"] = m.get("stop"), m.get("target"), m.get("hold_days")
                     h["ai_hold"], h["added"] = m.get("ai_hold"), int(m.get("added") or 0)
+                    h["no_exit"] = pe.no_exit(h["symbol"], pe.effective_params(out["params"], mk()))   # 지수 ETF · 장기 AI = 손절·목표 없음
                     h["hard_stop"] = (pe.hard_stop({"avg": h.get("avg") or m.get("avg") or 0, **m}, out["params"])
                                       if out["params"].get("ai_exit") and m else None)
             except Exception as e:
