@@ -501,6 +501,15 @@ async function run() {
     for (const s of ["코스닥 — 하락 추세", "200일선보다 4.2% 아래", "50일선보다 2.1% 아래", "내리는 중", "분산일) 3일", "14거래일째", "오른 비율 48.3% (평소 57.2%"])
       expect(kd.includes(s), `코스닥 설명에 '${s}' 없음: ${kd}`);
     expect((await page.getByTestId("regime-explain").innerText()).includes("읽는 법"), "용어 설명 없음");
+    // 지수 ETF 추천 (사용자 요청 2026-12-04): 지수마다 ETF · 매수/분할 매수/관망 · 추천 매수가(통화별)
+    const etf = page.getByTestId("etf-advice");
+    expect(await etf.count() === 4, `ETF 추천 ${await etf.count()}개 (4개여야)`);
+    const acts = await page.getByTestId("etf-action").allInnerTexts();
+    expect(acts[0].startsWith("매수") && acts[1].startsWith("관망") && acts[3].startsWith("분할 매수"), `추천: ${acts.join(" / ")}`);
+    const prices = await page.getByTestId("etf-price").allInnerTexts();
+    expect(prices[0] === "89,455원" && prices[2] === "$738.86", `추천 매수가: ${prices.join(" / ")}`);
+    const kospiEtf = await etf.first().innerText();
+    expect(kospiEtf.includes("KODEX 200 (069500)") && kospiEtf.includes("매도 추천 없음") && kospiEtf.includes("2026-11-20 종가"), `코스피 ETF: ${kospiEtf}`);
     await panel.getByText("상태별 과거 성과").click();
     expect((await panel.innerText()).includes("◀ 지금"), "검증 표에 현재 상태 표시 없음");
     await shot(page, "dashboard-regime");

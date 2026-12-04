@@ -169,8 +169,9 @@ services/
                    요인 원값은 app/data/quant_frames.pkl 에 저장 → accumulation.rebuild_quant() 가 재무·수급이 새로 오면 KIS 호출 없이 다시 계산.
                    history() = 최근 표본 32개 날짜(약 160거래일)의 종합 백분위, 날짜마다 그날까지 결과가 난 날짜로 정한 비중 → app/data/quant_hist.pkl
                    (accumulation.quant_history — AI 판단 학습형 비중이 과거를 '오늘 쓰는 퀀트 점수'로 채점하려고, 결과 JSON 엔 안 실음)
-  market_regime.py — 시장 상태(CAN SLIM 'M'): 코스피·코스닥·S&P500·나스닥 yfinance 5년 일봉 → 50/200일선·200일선 기울기·분산일(25일 중 −0.2%↓+거래량↑)
-                   → 상승 추세/상승 압박/하락 추세 + 상태별 20거래일 뒤 지수 성과 검증. 예측 확률엔 안 넣고 경고로만
+  market_regime.py — 시장 상태(CAN SLIM 'M'): 코스피·코스닥·S&P500·나스닥 yfinance 전체 일봉(검증은 2000년부터) → 50/200일선·200일선 기울기·분산일(25일 중 −0.2%↓+거래량↑)
+                   → 상승 추세/상승 압박/하락 추세 + 상태별 20거래일·1년 뒤 지수 성과 검증. 예측 확률엔 안 넣고 경고로만.
+                   etf_advice() = 지수마다 ETF(KODEX 200·KODEX 코스닥150·SPY·QQQ) 추천 매수/분할 매수/관망 + 추천 매수가(확정된 마지막 종가) — 대시보드 표시 전용
   themes.py      — 테마별 종목: 네이버 증권 모바일 API(m.stock.naver.com/api/stocks/theme, JSON) → 하루 1회 app/data/themes.json
                    (테마 설명·종목별 편입 사유 포함, 종목코드는 종목마스터로 확인). 예전 PC 화면 finance.naver.com/sise/theme.naver 는 폐지됨.
                    테마 등락은 KIS 멀티종목 시세로 직접 계산 (overview: 평균 등락률·상승/하락 수·주도주, detail: 종목별 + 매집 점수).

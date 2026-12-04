@@ -138,11 +138,18 @@ RECS.items[0].quant = QUANT_ROW;
 RECS.items[0].track = TRACK;
 
 const regimeVal = (s) => ["상승 추세", "상승 압박", "하락 추세"].map((st, i) => ({
-  state: st, n: 300 - i * 50, up_rate: [62.1, 55.0, 48.3][i], avg_ret: [1.8, 0.6, -0.9][i], base_up_rate: 57.2 }));
+  state: st, n: 300 - i * 50, up_rate: [62.1, 55.0, 48.3][i], avg_ret: [1.8, 0.6, -0.9][i], base_up_rate: 57.2,
+  n_1y: 200, up_rate_1y: [80.0, 78.5, 64.5][i], avg_ret_1y: [9.0, 8.8, 8.8][i], base_up_rate_1y: 75.6, base_avg_ret_1y: 7.9 }));
+const ETF_FX = { KOSPI: ["069500", "KODEX 200", "KRW", 89455], KOSDAQ: ["229200", "KODEX 코스닥150", "KRW", 12420],
+  SPX: ["SPY", "SPY (S&P 500)", "USD", 738.86], NASDAQ: ["QQQ", "QQQ (나스닥 100)", "USD", 666.26] };
+const etfFx = (key, action) => ({ symbol: ETF_FX[key][0], name: ETF_FX[key][1], currency: ETF_FX[key][2], action,
+  headline: action === "관망" ? "관망 — 지난 25년 지수 연 +0.2%로 오래 들고 있어도 거의 안 올랐음 · 다른 지수 ETF 우선" : `${action} — 사서 오래 보유`,
+  reasons: ["2000년 이후 이 상태일 때 사면 1년 뒤 오른 비율 78.5% (평소 75.6%)", "매도 추천 없음 — 테스트"],
+  buy_price: ETF_FX[key][3], price_date: "2026-11-20", buy_note: "전날 종가 근처에서 사기 — 테스트" });
 const reg = (key, name, market, state, extra = {}) => ({
   key, name, market, ticker: "^X", state, advice: `${state} 설명`, as_of: "2026-11-20", close: 2500, vs_ma50: -2.1, vs_ma200: state === "하락 추세" ? -4.2 : 3.3,
   ma200_up: state !== "하락 추세", dist_days: 3, since: "2026-11-02", days_in_state: 14, validation: regimeVal(), horizon_days: 20,
-  period: ["2022-09-01", "2026-11-20"], ...extra,
+  period: ["2000-01-03", "2026-11-20"], hold_cagr: 6.2, etf: etfFx(key, key === "KOSDAQ" ? "관망" : key === "NASDAQ" ? "분할 매수" : "매수"), ...extra,
 });
 export const REGIME = {
   items: {
