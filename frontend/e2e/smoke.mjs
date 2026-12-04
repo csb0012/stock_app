@@ -491,9 +491,16 @@ async function run() {
   await test("대시보드: 시장 상태 4개 지수 + 상태별 과거 성과", {}, async (page) => {
     await page.goto(`${BASE}/`);
     const panel = page.getByTestId("market-regime");
-    await panel.getByText("코스닥").waitFor();
+    await panel.getByText("코스닥", { exact: true }).waitFor();
     const t = await panel.innerText();
     for (const s of ["상승 압박", "하락 추세", "상승 추세", "분산일 3"]) expect(t.includes(s), `시장 상태에 '${s}' 없음`);
+    // 지수별 쉬운 설명 (사용자 요청 2026-12-04)
+    const rows = page.getByTestId("regime-explain-row");
+    expect(await rows.count() === 4, `설명 줄 ${await rows.count()}개 (4개여야)`);
+    const kd = await rows.nth(1).innerText();
+    for (const s of ["코스닥 — 하락 추세", "200일선보다 4.2% 아래", "50일선보다 2.1% 아래", "내리는 중", "분산일) 3일", "14거래일째", "오른 비율 48.3% (평소 57.2%"])
+      expect(kd.includes(s), `코스닥 설명에 '${s}' 없음: ${kd}`);
+    expect((await page.getByTestId("regime-explain").innerText()).includes("읽는 법"), "용어 설명 없음");
     await panel.getByText("상태별 과거 성과").click();
     expect((await panel.innerText()).includes("◀ 지금"), "검증 표에 현재 상태 표시 없음");
     await shot(page, "dashboard-regime");

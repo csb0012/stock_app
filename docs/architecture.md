@@ -303,7 +303,7 @@ components/common/ — Layout (사이드바 메뉴 = HubTabs.HUBS 묶음 5개: �
                      accountEvents.ts (활동 기록 종류 이름·기기 이름 — 마이페이지·관리자 공통),
                      ChangeTag, WatchButton (관심 추가), AccumBadge (매집 점수), PredictionReasons (전망 근거, compact = 좁은 카드용), BuyPrice (추천 매입가),
                      PriceLevels (추천 매입가·목표가·손절가 3칸 — AI 추천·관심종목·종목탐색 공통), DaytimePrice (미국 주간거래·프리마켓·애프터마켓 가격 배지 — label 대로. extPrice()·SessionTag: 프리·애프터마켓이면 관심종목·종목탐색·AI 추천은 현재가 자리에 그 가격(종가는 마우스 올림), 투자종목은 손익 때문에 배지),
-                     QuantBadge·TrackBadge (퀀트 등급·종목별 예측 적중), SignalBadges (투자 대가·PER/PBR/ROE·쌍끌이 배지 + 장기 점수 보정 — AI 추천 카드·종목 상세), MarketRegime (대시보드 시장 상태 패널 + RegimeWarning 경고 줄),
+                     QuantBadge·TrackBadge (퀀트 등급·종목별 예측 적중), SignalBadges (투자 대가·PER/PBR/ROE·쌍끌이 배지 + 장기 점수 보정 — AI 추천 카드·종목 상세), MarketRegime (대시보드 시장 상태 패널 + 지수별 쉬운 설명 `explain()` + RegimeWarning 경고 줄),
                      NewsLink (원문 기사 링크, http/https 만), StockSearchBox (자동완성), StockQuoteCard (종목 상세: 시세·주간거래·전망·가격대·지표·뉴스),
                      LongTermPanel (장기 보유 분석 표·지수 카드), format.ts,
                      useNarrow (640px 이하 = 휴대폰 — KIS·캘린더·AI 모의투자·예측 검증은 표 대신 카드), 챗봇 버튼·창 위치는 index.css .chat-fab/.chat-panel (휴대폰 작게),
