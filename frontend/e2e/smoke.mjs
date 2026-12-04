@@ -507,7 +507,9 @@ async function run() {
     const acts = await page.getByTestId("etf-action").allInnerTexts();
     expect(acts[0].startsWith("매수") && acts[1].startsWith("관망") && acts[3].startsWith("분할 매수"), `추천: ${acts.join(" / ")}`);
     const prices = await page.getByTestId("etf-price").allInnerTexts();
-    expect(prices[0] === "89,455원" && prices[2] === "$738.86", `추천 매수가: ${prices.join(" / ")}`);
+    expect(prices[0] === "89,455원" && prices[2] === "25,105원" && prices[3] === "162,340원", `추천 매수가: ${prices.join(" / ")}`);
+    const spEtf = await etf.nth(2).innerText();
+    expect(spEtf.includes("TIGER 미국S&P500 (360750)"), `S&P 500 ETF: ${spEtf}`);
     const kospiEtf = await etf.first().innerText();
     expect(kospiEtf.includes("KODEX 200 (069500)") && kospiEtf.includes("매도 추천 없음") && kospiEtf.includes("2026-11-20 종가"), `코스피 ETF: ${kospiEtf}`);
     await panel.getByText("상태별 과거 성과").click();
@@ -1512,11 +1514,19 @@ async function run() {
     expect(!(await page.evaluate(() => localStorage.getItem("token"))), "탈퇴 후 토큰이 남아 있음");
   });
 
-  await test("대시보드: 빅테크 브로드컴 주간거래 표시", {}, async (page) => {
+  await test("대시보드: 미국 종목은 현재가 하나만 (주간거래 > 종가 뒤 시간외 > 정규장) · ETF 가 빅테크 위", {}, async (page) => {
     await page.goto(`${BASE}/`);
     await page.getByText("브로드컴").waitFor();
-    const row = await page.getByText("브로드컴").locator("xpath=ancestor::div[2]").innerText();
-    expect(row.includes("주간거래") && row.includes("$320.53") && row.includes("$304.41"), `브로드컴 줄: ${row}`);
+    const now = page.getByTestId("us-now");
+    const t = await now.allInnerTexts();
+    // 브로드컴: 주간거래 $320.53 (종가 $304.41 대비 +5.30%), 정규장 종가는 화면에 따로 안 보임
+    expect(t[0].includes("주간거래") && t[0].includes("$320.53") && t[0].includes("5.30") && !t[0].includes("$304.41"), `브로드컴: ${t[0]}`);
+    expect(t[1].includes("애프터마켓") && t[1].includes("$231.00"), `애플(애프터마켓이 종가 뒤): ${t[1]}`);
+    expect(t[2].includes("정규장") && t[2].includes("$476.54") && !t[2].includes("$470.00"), `MSFT(프리마켓은 종가 앞): ${t[2]}`);
+    expect((await now.first().getAttribute("title")).includes("정규장 종가 $304.41"), "마우스를 올려도 종가가 안 보임");
+    const order = await page.evaluate(() => [...document.querySelectorAll("h2, h3")].map((h) => h.textContent || ""));
+    const ie = order.findIndex((x) => x.includes("미국 주요 ETF")), ib = order.findIndex((x) => x.includes("빅테크 동향"));
+    expect(ie >= 0 && ib > ie, `순서: ${order.join(" / ")}`);
   });
 
   await test("AI 추천 · 투자종목: 미국 종목 주간거래 표시", {}, async (page) => {

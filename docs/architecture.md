@@ -69,7 +69,7 @@ services/
                    프리마켓(04:00~09:30 ET)·애프터마켓(16:00~20:00 ET, market_calendar.us_ext_session) = Yahoo 5분봉 prepost 의 오늘 그 시간대 마지막 체결,
                    행의 현재가(KIS 정규장 종가) 대비 등락률, 60초 캐시, 빈 응답·봉 없는 종목은 error (KIS 해외 현재가는 정규장 가격만 줘서).
                    attach(rows, extended) 가 **새 목록** 반환 (캐시된 원본 안 바꿈). 표시 전용 — 예측 확률·매입가 계산엔 안 씀.
-                   관심종목·투자종목·AI 추천·종목 조회 응답에 붙음. attach_screener = 종목탐색 미국 표(Yahoo 스크리너 시세의 pre/postMarketPrice, 없으면 앞 30종목만 5분봉). 대시보드 빅테크/ETF 는 주간거래만(extended=False — 시간외는 market_data 의 ext)
+                   관심종목·투자종목·AI 추천·종목 조회 응답에 붙음. attach_screener = 종목탐색 미국 표(Yahoo 스크리너 시세의 pre/postMarketPrice, 없으면 앞 30종목만 5분봉). 대시보드 빅테크/ETF 는 주간거래만(extended=False — 시간외는 market_data 의 ext). 화면(Dashboard usNow)은 주간거래 > 종가 뒤 시간외 > 정규장 중 하나만 '현재가'로
   invites.py     — 초대 코드: 헷갈리는 글자 뺀 12글자(XXXX-XXXX-XXXX, 약 60비트), HMAC(SECRET_KEY) 해시만 저장, 1회용·기본 3일(1~14)·관리자당 사용 가능 10개,
                    consume = 조건부 UPDATE (같은 코드 동시 가입은 한 명만)
   pwned.py       — 유출 비밀번호 확인 (Have I Been Pwned range API, SHA-1 앞 5글자만 전송 + Add-Padding, 앞자리 캐시). 확인 못 하면 None(막지 않음)
@@ -171,7 +171,7 @@ services/
                    (accumulation.quant_history — AI 판단 학습형 비중이 과거를 '오늘 쓰는 퀀트 점수'로 채점하려고, 결과 JSON 엔 안 실음)
   market_regime.py — 시장 상태(CAN SLIM 'M'): 코스피·코스닥·S&P500·나스닥 yfinance 전체 일봉(검증은 2000년부터) → 50/200일선·200일선 기울기·분산일(25일 중 −0.2%↓+거래량↑)
                    → 상승 추세/상승 압박/하락 추세 + 상태별 20거래일·1년 뒤 지수 성과 검증. 예측 확률엔 안 넣고 경고로만.
-                   etf_advice() = 지수마다 ETF(KODEX 200·KODEX 코스닥150·SPY·QQQ) 추천 매수/분할 매수/관망 + 추천 매수가(확정된 마지막 종가) — 대시보드 표시 전용
+                   etf_advice() = 지수마다 국내 상장 ETF(KODEX 200·KODEX 코스닥150·TIGER 미국S&P500 360750·TIGER 미국나스닥100 133690 — ISA 계좌용) 추천 매수/분할 매수/관망 + 추천 매수가(확정된 마지막 종가) — 대시보드 표시 전용
   themes.py      — 테마별 종목: 네이버 증권 모바일 API(m.stock.naver.com/api/stocks/theme, JSON) → 하루 1회 app/data/themes.json
                    (테마 설명·종목별 편입 사유 포함, 종목코드는 종목마스터로 확인). 예전 PC 화면 finance.naver.com/sise/theme.naver 는 폐지됨.
                    테마 등락은 KIS 멀티종목 시세로 직접 계산 (overview: 평균 등락률·상승/하락 수·주도주, detail: 종목별 + 매집 점수).

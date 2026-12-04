@@ -83,7 +83,7 @@ def test_etf_advice_actions_and_price():
     from datetime import date
     c = [{"date": "2026-12-02", "close": 700.0}, {"date": "2026-12-03", "close": 710.0}, {"date": "2026-12-04", "close": 999.0}]
     a = mr.etf_advice(_item("상승 압박", 78.0, 75.0), c, date(2026, 12, 3))
-    assert a["action"] == "매수" and a["symbol"] == "SPY" and a["buy_price"] == 710.0 and a["price_date"] == "2026-12-03"   # 장중 오늘 값 안 씀
+    assert a["action"] == "매수" and a["symbol"] == "360750" and a["currency"] == "KRW" and a["buy_price"] == 710.0 and a["price_date"] == "2026-12-03"   # 장중 오늘 값 안 씀
     assert any("매도 추천 없음" in r for r in a["reasons"]) and not any("큰 하락" in r for r in a["reasons"])
     # 이 상태 1년 뒤 오른 비율이 평소보다 2%p 넘게 낮음 → 분할 매수, 미국 하락 추세면 낙폭 안내
     b = mr.etf_advice(_item("하락 추세", 64.5, 74.5), c)
@@ -91,7 +91,8 @@ def test_etf_advice_actions_and_price():
     assert mr.etf_advice(_item("하락 추세", 73.6, 74.5), c)["action"] == "매수"            # 경계: 2%p 안쪽
     # 국내 하락 추세엔 낙폭 안내 없음 (국내는 하락 추세에서 산 게 1년 뒤 더 좋았음)
     k = mr.etf_advice(_item("하락 추세", 71.3, 65.7, market="KR", key="KOSPI"), c)
-    assert k["action"] == "매수" and k["symbol"] == "069500" and not any("큰 하락" in r for r in k["reasons"])
+    assert k["action"] == "매수" and k["symbol"] == "069500" and not any("큰 하락" in r or "환율" in r for r in k["reasons"])
+    assert any("환율" in r for r in a["reasons"]) and mr.etf_advice(_item("상승 추세", 80, 60, key="NASDAQ"), c)["symbol"] == "133690"
     # 장기 수익률 낮은 지수 → 관망 (10년 미만 기록이면 판단 안 함)
     assert mr.etf_advice(_item("상승 추세", 80.0, 60.0, cagr=0.2, market="KR", key="KOSDAQ"), c)["action"] == "관망"
     assert mr.etf_advice(_item("상승 추세", 80.0, 60.0, cagr=0.2, start="2020-01-02"), c)["action"] == "매수"

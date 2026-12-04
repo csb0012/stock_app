@@ -65,6 +65,9 @@ export const BIGTECH = {
     { symbol: "AVGO", name: "브로드컴", price: 304.41, change: -42.24, change_rate: -12.19, as_of: "2026-11-20", source: "Yahoo Finance", daytime: DAYTIME },
     { symbol: "AAPL", name: "애플", price: 230.1, change: 1.2, change_rate: 0.52, as_of: "2026-11-20", source: "Yahoo Finance",
       ext: { price: 231.0, label: "애프터마켓", time: "11/20 19:55 ET", change_rate: 0.39 } },
+    // 프리마켓(종가보다 앞 시각) → 현재가는 정규장 가격
+    { symbol: "MSFT", name: "마이크로소프트", price: 476.54, change: 1.1, change_rate: 0.23, as_of: "2026-11-20", source: "Yahoo Finance",
+      ext: { price: 470.0, label: "프리마켓", time: "11/20 08:00 ET", change_rate: -1.37 } },
   ], updated_at: now, refreshing: false,
 };
 
@@ -141,7 +144,7 @@ const regimeVal = (s) => ["상승 추세", "상승 압박", "하락 추세"].map
   state: st, n: 300 - i * 50, up_rate: [62.1, 55.0, 48.3][i], avg_ret: [1.8, 0.6, -0.9][i], base_up_rate: 57.2,
   n_1y: 200, up_rate_1y: [80.0, 78.5, 64.5][i], avg_ret_1y: [9.0, 8.8, 8.8][i], base_up_rate_1y: 75.6, base_avg_ret_1y: 7.9 }));
 const ETF_FX = { KOSPI: ["069500", "KODEX 200", "KRW", 89455], KOSDAQ: ["229200", "KODEX 코스닥150", "KRW", 12420],
-  SPX: ["SPY", "SPY (S&P 500)", "USD", 738.86], NASDAQ: ["QQQ", "QQQ (나스닥 100)", "USD", 666.26] };
+  SPX: ["360750", "TIGER 미국S&P500", "KRW", 25105], NASDAQ: ["133690", "TIGER 미국나스닥100", "KRW", 162340] };
 const etfFx = (key, action) => ({ symbol: ETF_FX[key][0], name: ETF_FX[key][1], currency: ETF_FX[key][2], action,
   headline: action === "관망" ? "관망 — 지난 25년 지수 연 +0.2%로 오래 들고 있어도 거의 안 올랐음 · 다른 지수 ETF 우선" : `${action} — 사서 오래 보유`,
   reasons: ["2000년 이후 이 상태일 때 사면 1년 뒤 오른 비율 78.5% (평소 75.6%)", "매도 추천 없음 — 테스트"],

@@ -25,9 +25,9 @@ INDICES = {"KOSPI": ("^KS11", "코스피", "KR"), "KOSDAQ": ("^KQ11", "코스닥
 HORIZON = 20
 DIST_WINDOW, DIST_DROP, DIST_WARN = 25, -0.002, 5
 STATES = ["상승 추세", "상승 압박", "하락 추세"]
-# 지수마다 추천하는 ETF (Yahoo 티커, 이름, 통화)
+# 지수마다 추천하는 ETF (Yahoo 티커, 이름, 통화) — 미국 지수도 ISA 계좌에서 사는 국내 상장 ETF (사용자 요청 2026-12-04)
 ETFS = {"KOSPI": ("069500.KS", "KODEX 200", "KRW"), "KOSDAQ": ("229200.KS", "KODEX 코스닥150", "KRW"),
-        "SPX": ("SPY", "SPY (S&P 500)", "USD"), "NASDAQ": ("QQQ", "QQQ (나스닥 100)", "USD")}
+        "SPX": ("360750.KS", "TIGER 미국S&P500", "KRW"), "NASDAQ": ("133690.KS", "TIGER 미국나스닥100", "KRW")}
 VALID_FROM = "2000-01-01"   # 상태별 검증·장기 수익률 계산 시작 (지수 전체 기록을 받되 2000년 이후로 비교)
 YEAR = 250
 WEAK_CAGR = 3.0             # 지수 장기 연 수익률이 이보다 낮으면 ETF 추천은 '관망'
@@ -150,6 +150,8 @@ def etf_advice(item: dict, etf_candles: list | None, closed: date | None = None)
     if cagr is not None:
         reasons.append(f"그냥 들고 있었으면 연 {cagr:+.1f}% (지수 가격 기준, 배당 제외)")
     reasons.append("매도 추천 없음 — 2001년부터 시장 상태로 팔고 다시 샀으면 4개 지수 모두 그냥 보유보다 수익이 연 2~4%p 낮았음")
+    if item["market"] == "US":
+        reasons.append("국내 상장(원화) — 미국 지수 + 원·달러 환율을 같이 따라감, 미국 장은 한국 밤이라 다음 날 아침 가격에 반영")
     if item["market"] == "US" and item["state"] == "하락 추세":
         reasons.append("큰 하락이 걱정되면 일부만 줄이기 — 미국은 200일선 아래에서 줄였을 때 최대 낙폭이 절반쯤 (대신 수익도 줄었음)")
     # 추천 매수가 = 마지막으로 확정된 종가 (장중의 오늘 행은 아직 종가가 아님)
@@ -176,7 +178,8 @@ async def get_all() -> dict:
         try:
             closed = last_closed_session(market)
             items[key] = summarize(key, hist.get(ticker) or [], closed)
-            items[key]["etf"] = etf_advice(items[key], etf.get(ETFS[key][0]), closed)
+            # ETF 는 모두 국내 상장 → 매수가는 국내 장 기준 확정 종가
+            items[key]["etf"] = etf_advice(items[key], etf.get(ETFS[key][0]), last_closed_session("KR"))
         except Exception as e:
             items[key] = {"key": key, "name": name, "market": market, "error": f"시장 상태 계산 실패: {e}"}
     if all("error" in v for v in items.values()):
