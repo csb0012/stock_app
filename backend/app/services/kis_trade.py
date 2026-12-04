@@ -644,6 +644,18 @@ async def propose_intraday(user_id: int | None = None) -> dict:
         state = {"cash": float(max(0.0, bal["d2_cash"] - reserved)), "positions": positions}
         orders, n2 = pe.decide(state, out, a["regime"], a["events"], params, mk())
         orders = [o for o in orders if o["side"] == "buy" and not o.get("add")]   # 물타기는 종가 판단에서만
+        # 보내도 안전장치에 막힐 제안은 만들지 않음 (사용자 화면 2026-12-04: SPY '안전장치로 안 보냄' 이 새벽 내내 5분마다 쌓임)
+        today0 = _today_start()
+        sent = sum(1 for k in recent if k.status in SENT and (k.submitted_at or 0) >= today0)
+        core = params.get("core_symbol")
+        core_busy = core and any(k.symbol == core and k.side == "buy" and (
+            k.status in ("proposed", "approved") + ACTIVE or (k.status in ("partial", "unknown") and (k.submitted_at or 0) >= today0)) for k in recent)
+        if orders and sent >= limits["max_orders_day"]:
+            n2.append(f"오늘 주문 {sent}건 — 하루 한도({limits['max_orders_day']}건)라 장중 매수 제안 안 함")
+            orders = []
+        elif core_busy and any(o["symbol"] == core for o in orders):
+            n2.append("지수 ETF 앞 주문이 아직 진행 중(또는 결과 모름) — 체결된 뒤 다음 장중 판단에서 이어서 삼")
+            orders = [o for o in orders if o["symbol"] != core]
         notes += n2
         if reserved:
             notes.insert(0, f"승인 대기·진행 중 매수 {len(pending)}건({_m(reserved)})은 이미 산 것으로 계산")
@@ -1140,8 +1152,11 @@ async def submit(order_id: int, auto: bool = False) -> dict:
                 dup = (await db.execute(select(KisOrder.id).where(_mine(), KisOrder.id != k.id, KisOrder.symbol == k.symbol, KisOrder.side == "sell", (
                     KisOrder.status.in_(ACTIVE)) | ((KisOrder.status == "unknown") & (KisOrder.created_at >= _today_start()))))).first()
             else:
+                # 운용 방식의 지수 ETF 매수는 1회 한도씩 나눠 사야 해서(미국 1,500달러 → 하루 2주) 오늘 앞 주문이 '다 체결'됐으면 또 보냄
+                # (사용자 화면 2026-12-04: SPY 가 하루 한 번만 사져 목표 비중까지 몇 달 · 장중 판단이 5분마다 막힘) — 진행 중·결과 모름이면 그대로 막음
+                again = ("partial", "unknown") if (k.side == "buy" and k.symbol == params.get("core_symbol")) else ("filled", "partial", "unknown")
                 dup = (await db.execute(select(KisOrder.id).where(_mine(), KisOrder.id != k.id, KisOrder.symbol == k.symbol, (
-                    KisOrder.status.in_(ACTIVE)) | ((KisOrder.side == k.side) & KisOrder.status.in_(("filled", "partial", "unknown"))
+                    KisOrder.status.in_(ACTIVE)) | ((KisOrder.side == k.side) & KisOrder.status.in_(again)
                                                     & (KisOrder.submitted_at >= _today_start()))))).first()
             if dup:
                 return await _block(db, k, "같은 종목 주문이 이미 접수·체결됐거나 결과를 모름 (두 번 주문 방지 — 결과 모름이면 KIS 앱에서 확인)")
