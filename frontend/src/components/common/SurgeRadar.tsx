@@ -55,10 +55,14 @@ export default function SurgeRadar({ market }: { market: "KR" | "US" }) {
             {s.items.length === 0 ? <p style={{ fontSize: 12, color: "var(--text-muted)" }}>오늘은 없음</p> : (
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: 6 }}>
                 {s.items.map((x: any) => (
-                  <div key={x.symbol} title={x.symbol} style={{
-                    fontSize: 12.5, padding: "6px 8px", borderRadius: 6, border: "1px solid var(--border)", display: "flex", justifyContent: "space-between", gap: 6 }}>
-                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><strong>{x.name}</strong> <span style={{ color: "var(--text-muted)" }}>{fmtPrice(x.price, market)}</span></span>
-                    <span style={{ whiteSpace: "nowrap" }}>
+                  // 두 줄: 이름·가격 / 등락 — 한 줄에 다 넣으면 이름이 '아...'처럼 잘림
+                  <div key={x.symbol} title={`${x.name} (${x.symbol})`} style={{
+                    fontSize: 12.5, padding: "6px 8px", borderRadius: 6, border: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+                    <span style={{ display: "flex", justifyContent: "space-between", gap: 6, minWidth: 0 }}>
+                      <strong data-testid="surge-item-name" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{x.name}</strong>
+                      <span style={{ color: "var(--text-muted)", whiteSpace: "nowrap" }}>{fmtPrice(x.price, market)}</span>
+                    </span>
+                    <span style={{ whiteSpace: "nowrap", fontSize: 12 }}>
                       <span style={{ color: col(x.ret1) }}>{pct(x.ret1)}</span>
                       <span style={{ color: "var(--text-muted)" }}> · 20일 </span><span style={{ color: col(x.ret20) }}>{pct(x.ret20)}</span>
                       {x.vol_x != null && x.vol_x >= 2 && <span style={{ color: "var(--text-muted)" }}> · 거래량 {x.vol_x}배</span>}

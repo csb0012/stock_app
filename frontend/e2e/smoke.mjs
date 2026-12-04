@@ -422,6 +422,10 @@ async function run() {
     expect(chase.includes("-5.41%") && chase.includes("따라 사면 손해였음") && chase.includes("케이씨에스"), `급등 신호: ${chase.slice(0, 300)}`);
     const near = await page.getByTestId("surge-near_high").innerText();
     expect(near.includes("+1.3%") && !near.includes("손해였음"), `고점 근접 신호: ${near.slice(0, 200)}`);
+    // 종목 이름이 '아...'·'레...'처럼 잘리지 않음 (거래량 배수까지 있는 긴 이름)
+    const cut = await page.getByTestId("surge-radar").evaluate((root) => [...root.querySelectorAll("*")]
+      .filter((e) => getComputedStyle(e).textOverflow === "ellipsis" && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
+    expect(cut.length === 0, `이름 잘림: ${cut.join(", ")}`);
     expect((await page.getByTestId("recs-basis").innerText()).includes("AI 매매에는 안 씀"), "기준 문구 없음");
     expect(!api.calls.some((c) => c.key === "GET /api/stocks/recommendations/shortterm"), "예전 단기 목록을 아직 받음");
     await page.getByRole("button", { name: /미국/ }).first().click();

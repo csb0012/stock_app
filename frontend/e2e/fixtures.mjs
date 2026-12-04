@@ -224,7 +224,8 @@ export const SURGE = {
       items: [{ symbol: "456010", name: "아이씨티케이", price: 12000, ret1: 3.2, ret20: 120.5, vol_x: 2.1, high_gap: -1.0 }],
       stats: { mean20: 1.3, hit: 42, n: 31269, period: "2024~2026" } },
     { key: "chase", label: "오늘 급등", desc: "당일 +15% 이상 (미국 +10%) — 다음 날 따라 사는 경우", count: 27,
-      items: [{ symbol: "115500", name: "케이씨에스", price: 9000, ret1: 29.9, ret20: 80.1, vol_x: 12.5, high_gap: 0 }],
+      items: [{ symbol: "115500", name: "케이씨에스", price: 9000, ret1: 29.9, ret20: 80.1, vol_x: 12.5, high_gap: 0 },
+        { symbol: "277810", name: "레인보우로보틱스", price: 255000, ret1: 22.8, ret20: 127.3, vol_x: 12.8, high_gap: 0 }],
       stats: { mean20: -5.41, hit: 30, n: 10309, period: "2023~2026" } },
   ],
 };
