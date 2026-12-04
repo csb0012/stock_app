@@ -609,6 +609,7 @@ function ConfigCard({ s, onSaved }: { s: any; onSaved: () => void }) {
   const [par, setPar] = useState<Record<string, any>>(s.params);
   const [code, setCode] = useState("");
   useEffect(() => { setLim(s.limits); setPar(s.params); }, [JSON.stringify(s.limits), JSON.stringify(s.params)]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const rulesOn = !s.strategy || (par.strategy ?? s.strategy.default) === "ai";   // AI 매매 규칙은 'AI 종목 매매' 방식에서만
   const save = useMutation({ mutationFn: () => kisApiFor(MK).config(lim, Object.fromEntries([...PARAM_KEYS, ...PARAM_TOGGLES.map((t) => t[0]), "strategy"].map((k) => [k, par[k] ?? null])), code).then((r) => r.data),
     meta: { inlineError: true }, onSuccess: (d) => { toast(d.message, "info"); setCode(""); onSaved(); } });
   const meta = s.limit_meta as Record<string, any>;
@@ -643,11 +644,18 @@ function ConfigCard({ s, onSaved }: { s: any; onSaved: () => void }) {
             <option value="">기본 — {s.strategy.options[s.strategy.default]} (추천)</option>
             {Object.entries(s.strategy.options as Record<string, string>).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
-          <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>반반·지수 ETF·장기 AI 를 고르면 아래 손절·목표·보유일 대신 정해진 규칙을 씀 (ETF 는 계속 보유 · 반반 AI 쪽은 10종목 20거래일 교체·손절 25% ·
+          <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>반반·지수 ETF·장기 AI 는 손절·목표·보유일 대신 정해진 규칙을 써서 아래 'AI 매매 규칙' 칸을 숨김 (ETF 는 계속 보유 · 반반 AI 쪽은 10종목 20거래일 교체·손절 25% ·
             장기 AI 는 장기 순위 상위 10종목, 20위 밖이면 교체, 손절 없음 — 국내만)</span>
         </label>
       )}
       {groups.map(([t, d, keys]) => <Group key={t} title={t} desc={d} testid="kis-config-group">{keys.map(limitField)}</Group>)}
+      {/* AI 매매 규칙(손절·익절·보유일·AI 점수)은 'AI 종목 매매' 방식에서만 씀 — 반반·지수 ETF·장기 AI 는 정해진 규칙이라 숨김 (사용자 요청 2026-12-04) */}
+      {!rulesOn ? (
+        <p data-testid="kis-rules-hidden" style={{ fontSize: 12, color: "var(--text-muted)" }}>
+          AI 매매 규칙(최대 종목 수·AI 점수 기준·손절·익절·보유일·AI 매도 판단·물타기)은 지금 운용 방식에서 쓰지 않아 숨겼습니다 —
+          운용 방식을 'AI 종목 매매'로 고르면 나타납니다. 저장된 값은 그대로 둡니다.
+        </p>
+      ) : (<>
       <Group title="AI 매매 규칙" desc="무엇을 살지·언제 팔지 (AI 모의투자와 같은 항목)" testid="kis-config-group">
         {PARAM_KEYS.map((k) => <Field key={k} label={PARAM_LABEL[k]} range={s.param_meta?.[k] ? `${s.param_meta[k].min.toLocaleString()} ~ ${s.param_meta[k].max.toLocaleString()}` : undefined} value={par[k]} onChange={(n) => setPar({ ...par, [k]: n })} />)}
       </Group>
@@ -663,6 +671,7 @@ function ConfigCard({ s, onSaved }: { s: any; onSaved: () => void }) {
           <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>강제 손절선 = 첫 매입가 −{Math.min(par.stop_pct * 2, par.stop_pct + 10)}% (손절 % 로 정해짐)</span>
         )}
       </div>
+      </>)}
       <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
         {codeInput(code, setCode, "설정 2단계 코드")}
         <button className="btn btn-primary" disabled={!/^\d{6}$/.test(code) || save.isPending} onClick={() => save.mutate()}>저장</button>

@@ -77,6 +77,7 @@ const statGrid: React.CSSProperties = { display: "grid", gridTemplateColumns: "r
 function ParamsForm({ cfg, value, onChange, sim }: { cfg: any; value: PaperParams; onChange: (v: PaperParams) => void; sim?: boolean }) {
   const [open, setOpen] = useState(false);
   if (!cfg) return null;
+  const rulesOn = !cfg.strategies || value.strategy === "ai";   // 기본(국내 반반(장기)·미국 ETF)·반반·장기 AI 는 정해진 규칙
   return (
     <div style={{ marginTop: 8 }}>
       {cfg.strategies && (
@@ -100,10 +101,16 @@ function ParamsForm({ cfg, value, onChange, sim }: { cfg: any; value: PaperParam
           </label>
         ))}
       </div>
+      {!rulesOn ? (
+        <p data-testid="param-rules-hidden" style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+          매매 규칙(최대 종목 수·AI 점수 기준·손절·익절·보유일)은 'AI 종목 매매' 방식에서만 씁니다 — 지금 고른 방식은 정해진 규칙이라 숨김
+        </p>
+      ) : (
       <button type="button" className="btn btn-ghost" style={{ fontSize: 12, padding: "4px 8px" }} onClick={() => setOpen(!open)}>
         {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />} 매매 규칙 (고급 설정)
       </button>
-      {open && (
+      )}
+      {open && rulesOn && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 8, marginTop: 8 }}>
           {Object.entries(cfg.params as Record<string, any>).map(([k, p]) => (
             <label key={k} style={{ fontSize: 12, color: "var(--text-secondary)" }}>

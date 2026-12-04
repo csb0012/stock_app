@@ -1021,6 +1021,12 @@ async function run() {
     const cfg = page.getByTestId("kis-config");
     const sel = cfg.getByTestId("kis-strategy");
     expect((await sel.innerText()).includes("장기 AI — 장기 순위 상위 10종목 보유"), "장기 AI 옵션 없음");
+    // 정해진 규칙 방식이면 AI 매매 규칙(손절·익절·보유일…)은 숨김 → 'AI 종목 매매'를 고르면 나타남 (사용자 요청 2026-12-04)
+    await cfg.getByTestId("kis-rules-hidden").waitFor();
+    expect(!(await cfg.innerText()).includes("매수 기준 AI 점수") && await cfg.getByTestId("kis-ai-exit").count() === 0, "반반(장기)인데 AI 매매 규칙 칸이 보임");
+    await sel.selectOption("ai");
+    await cfg.getByTestId("kis-ai-exit").waitFor();
+    expect((await cfg.innerText()).includes("매수 기준 AI 점수") && await cfg.getByTestId("kis-rules-hidden").count() === 0, "AI 종목 매매인데 규칙 칸이 없음");
     await sel.selectOption("long");
     await cfg.getByLabel("설정 2단계 코드").fill("998877");
     await cfg.getByRole("button", { name: "저장" }).click();
@@ -1046,6 +1052,11 @@ async function run() {
     const opts = await sel.innerText();
     expect(opts.includes("기본 — 국내 반반(장기)") && opts.includes("미국 지수 ETF 보유") && opts.includes("AI 종목 매매"), `방식 고르기: ${opts}`);
     expect(opts.includes("장기 AI — 장기 순위 상위 10종목 보유 (국내만)"), `장기 AI 옵션(국내만): ${opts}`);
+    await page.getByTestId("param-rules-hidden").first().waitFor();                       // 기본(정해진 규칙) → 매매 규칙 숨김
+    expect(await page.getByRole("button", { name: /매매 규칙/ }).count() === 0, "기본 방식인데 매매 규칙 버튼이 보임");
+    await sel.selectOption("ai");
+    await page.getByRole("button", { name: /매매 규칙/ }).first().click();
+    await page.getByTestId("param-max_positions").first().waitFor();
   });
 
   await test("KIS 모의투자: AI 자동 매매 켜짐 표시 · 끄기 체크(2단계 저장) · KIS 키 사용 기록", { api: adminApi({
