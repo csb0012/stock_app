@@ -607,6 +607,43 @@ class KISClient:
                 out[code] = {"price": price, "change_rate": _float(r.get("prdy_ctrt")), "volume": _int(r.get("acml_vol"))}
         return out
 
+    async def get_kr_multi_ohlc(self, symbols: list) -> dict:
+        """멀티종목 시세(FHKST11300006)의 오늘 시가·고가·저가·전일 종가까지 — 장중 급변용. {코드: {price, open, high, low, prev_close}}"""
+        if not symbols or len(symbols) > 30:
+            raise ValueError("멀티종목 시세는 1~30종목")
+        params = {}
+        for i, s in enumerate(symbols, 1):
+            params[f"FID_COND_MRKT_DIV_CODE_{i}"] = "J"
+            params[f"FID_INPUT_ISCD_{i}"] = s
+        data = await self._get("/uapi/domestic-stock/v1/quotations/intstock-multprice", "FHKST11300006", params)
+        rows = data.get("output") or []
+        if isinstance(rows, dict):
+            rows = [rows]
+        out = {}
+        for r in rows:
+            code = (r.get("inter_shrn_iscd") or "").strip()
+            q = {"price": _int(r.get("inter2_prpr")), "open": _int(r.get("inter2_oprc")), "high": _int(r.get("inter2_hgpr")),
+                 "low": _int(r.get("inter2_lwpr")), "prev_close": _int(r.get("inter2_prdy_clpr")),
+                 "trading_value": _int(r.get("acml_tr_pbmn"))}
+            if code and q["price"] > 0:
+                out[code] = q
+        return out
+
+    async def get_kr_index_ohlc(self, code: str) -> dict:
+        """국내 업종 지수(FHPUP02100000)의 현재·시가·고가·저가·전일 종가 — 장중 급변용"""
+        data = await self._get(
+            "/uapi/domestic-stock/v1/quotations/inquire-index-price", "FHPUP02100000",
+            {"FID_COND_MRKT_DIV_CODE": "U", "FID_INPUT_ISCD": code},
+        )
+        o = data.get("output") or {}
+        price, change = _float(o.get("bstp_nmix_prpr")), _float(o.get("bstp_nmix_prdy_vrss"))
+        if price <= 0:
+            raise KISError(f"KIS 지수({code}) 응답에 현재지수가 없음: {str(o)[:150]}")
+        if o.get("prdy_vrss_sign") in ("4", "5"):
+            change = -abs(change)
+        return {"price": price, "open": _float(o.get("bstp_nmix_oprc")), "high": _float(o.get("bstp_nmix_hgpr")),
+                "low": _float(o.get("bstp_nmix_lwpr")), "prev_close": round(price - change, 2)}
+
     async def get_kr_index(self, code: str) -> dict:
         """국내 업종 현재지수 (FHPUP02100000) — code: 0001 코스피, 1001 코스닥, 2001 코스피200"""
         data = await self._get(

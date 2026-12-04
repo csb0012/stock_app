@@ -129,6 +129,7 @@ export const marketApi = {
   calendar: () => api.get("/market/calendar"),
   status: () => api.get("/market/status"),
   regime: () => api.get("/market/regime", { timeout: 120_000 }),
+  swing: (market: "KR" | "US") => api.get("/market/swing", { params: { market }, timeout: 60_000 }),
 };
 
 // Stocks

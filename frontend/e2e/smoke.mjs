@@ -46,6 +46,8 @@ function makeApi(overrides = {}) {
     "GET /api/portfolio/analysis": F.PORTFOLIO,
     "GET /api/chat/status": { model: "규칙 기반", ready: true },
     "GET /api/market/regime": F.REGIME,
+    "GET /api/market/swing": (req) => (new URL(req.url()).searchParams.get("market") === "US"
+      ? { ...F.SWING, market: "US", as_of: "2026-12-03 미국 거래일", indices: [], drops: [], pops: [] } : F.SWING),
     "GET /api/quant": F.QUANT,
     "GET /api/gurus": SF.GURUS,
     "GET /api/gurus/stocks": SF.GURU_STOCKS,
@@ -1512,6 +1514,28 @@ async function run() {
       throw new Error(`탈퇴 후 로그인 화면 알림이 안 보임 — url=${page.url()} body=${(await page.locator("body").innerText()).slice(0, 300)} calls=${api.calls.slice(-6).map((c) => c.key).join(",")}`);
     });
     expect(!(await page.evaluate(() => localStorage.getItem("token"))), "탈퇴 후 토큰이 남아 있음");
+  });
+
+  await test("대시보드: 장중 급변 — 고점 대비 급락·반전·이유·오늘 뉴스 · 더 보기 · 미국 전환", {}, async (page) => {
+    await page.goto(`${BASE}/`);
+    const panel = page.getByTestId("swing-panel");
+    await panel.getByText("SK하이닉스").waitFor();
+    const idx = await page.getByTestId("swing-indices").innerText();
+    expect(idx.includes("코스피") && idx.includes("고점 대비 -5.6%") && idx.includes("163종목"), `지수 줄: ${idx}`);
+    const first = await page.getByTestId("swing-row").first().innerText();
+    for (const t of ["상승→하락 반전", "장중 +7.0%까지", "지금 -3.3%", "고점 대비 -9.6%", "시장 전체가 같이 밀림", "'반도체' 테마 5종목", "오픈AI", "1,293,000원"])
+      expect(first.includes(t), `하이닉스 줄에 '${t}' 없음: ${first}`);
+    expect(await page.getByTestId("swing-news").first().locator("a").getAttribute("target") === "_blank", "뉴스 링크가 새 창이 아님");
+    // 급락 7개 중 6개만 → 더 보기
+    expect(await page.getByTestId("swing-row").count() === 7, `처음 줄 수 ${await page.getByTestId("swing-row").count()} (급락 6 + 급등 1)`);
+    await panel.getByText("1종목 더 보기").click();
+    expect(await page.getByTestId("swing-row").count() === 8, "더 보기 후 8줄이 아님");
+    expect((await panel.innerText()).includes("뉴스 조회 실패: 테스트"), "뉴스 실패 표시 없음");
+    await noHScroll(page);
+    await page.getByTestId("swing-US").click();
+    await panel.getByText("2026-12-03 미국 거래일").waitFor();
+    expect(await page.getByTestId("swing-row").count() === 0 && (await panel.innerText()).includes("없음"), "미국 빈 목록 표시 이상");
+    await shot(page, "dashboard-swing");
   });
 
   await test("대시보드: 미국 종목은 현재가 하나만 (주간거래 > 종가 뒤 시간외 > 정규장) · ETF 가 빅테크 위 · 원화 환산", { api: makeApi({

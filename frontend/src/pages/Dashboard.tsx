@@ -3,6 +3,7 @@ import { marketApi, errMsg } from "../api/client";
 import ChangeTag from "../components/common/ChangeTag";
 import FetchStatus from "../components/common/FetchStatus";
 import MarketRegimePanel from "../components/common/MarketRegime";
+import SwingPanel from "../components/common/SwingPanel";
 import { RefreshCw, AlertCircle } from "lucide-react";
 
 const INDEX_LABELS: Record<string, { label: string; unit: string }> = {
@@ -216,6 +217,9 @@ export default function Dashboard() {
 
       {/* 시장 상태 (CAN SLIM 'M') */}
       <MarketRegimePanel />
+
+      {/* 장중 급변 (고점 대비 급락·저점 대비 급등 + 이유 후보) */}
+      <SwingPanel />
 
       {/* 주요 지수 */}
       <section style={{ marginBottom: 32 }}>

@@ -96,6 +96,18 @@ async def get_market_regime(current_user: User = Depends(get_current_user)):
         raise HTTPException(status_code=502, detail=f"시장 상태 조회 실패 — {e}")
 
 
+@router.get("/swing")
+async def get_market_swing(market: str = "KR", current_user: User = Depends(get_current_user)):
+    """장중 급변 (표시 전용): 오늘 고점 대비 급락·저점 대비 급반등 종목 + 이유 후보(시장 동반·테마 동반·오늘 뉴스) — services/swing.py"""
+    from app.services import swing
+    if market not in ("KR", "US"):
+        raise HTTPException(status_code=400, detail="market 은 KR 또는 US")
+    try:
+        return await swing.get(market)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"장중 급변 조회 실패 — {e}")
+
+
 @router.get("/calendar")
 async def get_calendar(current_user: User = Depends(get_current_user)):
     """경제 캘린더 (1시간 캐시, 하루 안이면 기존 값을 바로 보여주고 뒤에서 갱신)"""

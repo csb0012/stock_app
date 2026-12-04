@@ -60,6 +60,25 @@ export const MARKET_STATUS = {
         daytime: { open: true, session_date: "2026-11-23", hours_kst: "10:00~18:00", end_kst: "18:00" } },
 };
 
+// 장중 급변 (services/swing.py 응답 형식)
+const sw = (symbol, name, kind, price, prev, high, low, extra = {}) => {
+  const p = (a, b) => Math.round((a / b - 1) * 10000) / 100;
+  return { symbol, name, kind, price, prev_close: prev, high, low, open: prev, change_rate: p(price, prev), high_rate: p(high, prev), low_rate: p(low, prev),
+    from_high: p(price, high), from_low: p(price, low), swing: kind === "급락" ? -p(price, high) : p(price, low), turn: null, reasons: [], news: [], ...extra };
+};
+export const SWING = {
+  market: "KR", as_of: "2026-12-04 13:36", checked: 163, rules: { swing: 4, index_swing: 1.5, turn: 2 }, updated_at: now, refreshing: false,
+  indices: [{ key: "KOSPI", name: "코스피", change_rate: -2.79, high_rate: 2.98, low_rate: -3.47, from_high: -5.61, from_low: 0.7 },
+            { key: "KOSDAQ", name: "코스닥", change_rate: -4.05, high_rate: 0.47, low_rate: -4.4, from_high: -4.5, from_low: 0.32 }],
+  drops: [
+    sw("000660", "SK하이닉스", "급락", 1293000, 1337000, 1431000, 1274000, { turn: "상승→하락 반전",
+      reasons: ["코스피도 고점 대비 -5.6% — 시장 전체가 같이 밀림", "'반도체' 테마 5종목이 같이 급락"],
+      news: [{ title: "'오픈AI' 매출 부진 소식에…잘 나가던 코스피, 하락 전환", url: "https://n.news.naver.com/mnews/article/001/1", press: "연합뉴스", date: "2026-12-04" }] }),
+    ...["삼성전자", "삼성전기", "삼성전자우", "한미반도체", "케이씨에스", "안랩"].map((n, i) => sw(`00${i}000`, n, "급락", 95, 100, 104, 94)),
+  ],
+  pops: [sw("356680", "엑스게이트", "급등", 12300, 10000, 13000, 11660, { news_error: "뉴스 조회 실패: 테스트" })],
+};
+
 export const BIGTECH = {
   items: [
     { symbol: "AVGO", name: "브로드컴", price: 304.41, change: -42.24, change_rate: -12.19, as_of: "2026-11-20", source: "Yahoo Finance", daytime: DAYTIME },

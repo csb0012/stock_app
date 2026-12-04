@@ -210,6 +210,9 @@ services/
                    실시간 계좌(사용자당 5개): 만들면 바로 판단(장중이면 바로 현재가 체결), loop() 1분마다 — 개장 1분 뒤 대기 주문 체결, 장중 5분마다 손절·목표,
                    장 마감 15분 뒤 판단(실패 시 30분 뒤 재시도, 같은 날 자동 판단 중복 안 함). 실시간 대상 = 후보 + 내 관심·투자종목 + (국내) 전 종목 퀀트·매집 상위 + 보유.
                    계좌별 asyncio 잠금으로 state 를 순서대로 고침. 오늘 미완성 봉은 판단에서 뺌(_closed_only)
+  swing.py       — 장중 급변 (표시 전용, 대시보드 SwingPanel, GET /api/market/swing?market=KR|US, 1분 SWR): 국내 = KIS 거래대금·등락률 순위 → 멀티시세 시가·고가·저가(get_kr_multi_ohlc)
+                   + 지수 고가·저가(get_kr_index_ohlc), 미국 = Yahoo 일봉 마지막 날. 고점 대비 −4% 이하 급락 / 저점 대비 +4% 이상 급등, 반전 표시,
+                   이유 후보 = 지수 동반(±1.5%)·테마 3종목 이상 동반·그 종목 오늘 뉴스 제목(앞 12종목). 거래대금 큰 순
   surge.py       — 급등주 레이더 (표시 전용 — AI 판단에 안 넣음, AI 추천 '급등주 레이더' 탭): 마지막 종가 기준 52주 고점 근접+20일 상위 · 주도 테마(국내 themes.json, 20일 상위 10) 안 강한 종목 ·
                    거래량 돌파 · 오늘 급등 + 신호별 과거 20거래일 시장 대비 성과(SIGNALS, 2026-12 검증 숫자). 국내 = kr_daily.pkl · 미국 = Yahoo 2년(고정 목록 약 110). GET /api/stocks/surge?market= (SWR 30분)
   longpick.py    — 장기 AI 순위 (운용 방식 long·half_long, 국내만 — MARKETS): 1년 모멘텀(최근 1개월 뺌)·1년 안정성·52주 고점 근접 백분위 평균.
@@ -304,7 +307,7 @@ components/common/ — Layout (사이드바 메뉴 = HubTabs.HUBS 묶음 5개: �
                      accountEvents.ts (활동 기록 종류 이름·기기 이름 — 마이페이지·관리자 공통),
                      ChangeTag, WatchButton (관심 추가), AccumBadge (매집 점수), PredictionReasons (전망 근거, compact = 좁은 카드용), BuyPrice (추천 매입가),
                      PriceLevels (추천 매입가·목표가·손절가 3칸 — AI 추천·관심종목·종목탐색 공통), DaytimePrice (미국 주간거래·프리마켓·애프터마켓 가격 배지 — label 대로. extPrice()·SessionTag: 프리·애프터마켓이면 관심종목·종목탐색·AI 추천은 현재가 자리에 그 가격(종가는 마우스 올림), 투자종목은 손익 때문에 배지),
-                     QuantBadge·TrackBadge (퀀트 등급·종목별 예측 적중), SignalBadges (투자 대가·PER/PBR/ROE·쌍끌이 배지 + 장기 점수 보정 — AI 추천 카드·종목 상세), MarketRegime (대시보드 시장 상태 패널 + 지수별 쉬운 설명 `explain()` + RegimeWarning 경고 줄),
+                     QuantBadge·TrackBadge (퀀트 등급·종목별 예측 적중), SignalBadges (투자 대가·PER/PBR/ROE·쌍끌이 배지 + 장기 점수 보정 — AI 추천 카드·종목 상세), MarketRegime (대시보드 시장 상태 패널 + 지수별 쉬운 설명 `explain()` + RegimeWarning 경고 줄), SwingPanel (대시보드 장중 급변 — 국내/미국),
                      NewsLink (원문 기사 링크, http/https 만), StockSearchBox (자동완성), StockQuoteCard (종목 상세: 시세·주간거래·전망·가격대·지표·뉴스),
                      LongTermPanel (장기 보유 분석 표·지수 카드), format.ts,
                      useNarrow (640px 이하 = 휴대폰 — KIS·캘린더·AI 모의투자·예측 검증은 표 대신 카드), 챗봇 버튼·창 위치는 index.css .chat-fab/.chat-panel (휴대폰 작게),
