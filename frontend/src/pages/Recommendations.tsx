@@ -13,6 +13,7 @@ import NewsLink, { NewsSource } from "../components/common/NewsLink";
 import { TrendingUp, Zap, AlertTriangle, RefreshCw, Newspaper, Star, Check } from "lucide-react";
 import { sessionLabel, fmtPrice, fmtShares } from "../components/common/format";
 import { LongTermDetail, BenchmarkCard, yrs } from "../components/common/LongTermPanel";
+import SurgeRadar from "../components/common/SurgeRadar";
 
 function Delta({ now, prev }: { now: number; prev?: number | null }) {
   if (prev === undefined || prev === null || prev === now) return null;
@@ -240,7 +241,7 @@ export default function Recommendations() {
   const shortQuery = useQuery({
     queryKey: ["shortterm"],
     queryFn: () => stockApi.shortterm().then((r) => r.data),
-    enabled: tab === "short",
+    enabled: false,   // 단기 탭은 급등주 레이더로 바뀜 (2026-12-04) — 다음 날 확률 목록은 안 받음
     // 서버가 이전 결과를 먼저 주고 뒤에서 재계산 중이면 3초 뒤 다시
     refetchInterval: (q) => (q.state.data?.refreshing ? 3000 : REFRESH_SEC * 1000),
     refetchIntervalInBackground: false,
@@ -324,15 +325,27 @@ export default function Recommendations() {
         </button>
         <button className={`btn ${tab === "short" ? "btn-primary" : "btn-ghost"}`} onClick={() => { setTab("short"); setSort("default"); }}>
           <Zap size={14} />
-          단기/스윙 추천 <span style={{ fontSize: 10, opacity: 0.8 }}>참고용</span>
+          급등주 레이더 <span style={{ fontSize: 10, opacity: 0.8 }}>참고용</span>
         </button>
       </div>
       <p data-testid="recs-basis" style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 12 }}>
         {tab === "long"
           ? "기준: 국내 = 장기 순위(1년 모멘텀·안정성·52주 고점 근접) — 20년 검증 통과, AI 모의투자·KIS 국내 '반반(장기)' 와 같은 기준. 미국은 검증을 통과한 순위가 없어 과거 보유 통계만."
-          : "기준: 다음 거래일 상승 확률 — 과거 적중 국내 약 56%·미국 약 51% (동전 던지기 50%) 라 수익 기준으로는 참고용. 급등주 방식은 다시 검증 중."}
+          : "오늘 강한 종목·주도 테마·신고가 돌파를 보여주고, 신호마다 과거 성과를 같이 표시 — 국장·미장 검증에서 따라 사서 시장을 꾸준히 이긴 급등 신호는 없었음 (AI 매매에는 안 씀)."}
       </p>
 
+      {tab === "short" ? (
+        <>
+          <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
+            {(["KR", "US"] as const).map((m) => (
+              <button key={m} className={`btn ${(group === "US" ? "US" : "KR") === m ? "btn-primary" : "btn-ghost"}`} style={{ minWidth: 80 }} onClick={() => setGroup(m)}>
+                {m === "KR" ? "🇰🇷 국내" : "🇺🇸 미국"}
+              </button>
+            ))}
+          </div>
+          <SurgeRadar market={group === "US" ? "US" : "KR"} />
+        </>
+      ) : (<>
       {/* 분류 + 정렬 */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -427,6 +440,7 @@ export default function Recommendations() {
             horizon={tab === "long" ? hz(item) : undefined} horizonLoading={horizonQuery.isLoading} />
         ))}
       </div>
+      </>)}
     </div>
   );
 }

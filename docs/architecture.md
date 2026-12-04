@@ -209,6 +209,8 @@ services/
                    실시간 계좌(사용자당 5개): 만들면 바로 판단(장중이면 바로 현재가 체결), loop() 1분마다 — 개장 1분 뒤 대기 주문 체결, 장중 5분마다 손절·목표,
                    장 마감 15분 뒤 판단(실패 시 30분 뒤 재시도, 같은 날 자동 판단 중복 안 함). 실시간 대상 = 후보 + 내 관심·투자종목 + (국내) 전 종목 퀀트·매집 상위 + 보유.
                    계좌별 asyncio 잠금으로 state 를 순서대로 고침. 오늘 미완성 봉은 판단에서 뺌(_closed_only)
+  surge.py       — 급등주 레이더 (표시 전용 — AI 판단에 안 넣음, AI 추천 '급등주 레이더' 탭): 마지막 종가 기준 52주 고점 근접+20일 상위 · 주도 테마(국내 themes.json, 20일 상위 10) 안 강한 종목 ·
+                   거래량 돌파 · 오늘 급등 + 신호별 과거 20거래일 시장 대비 성과(SIGNALS, 2026-12 검증 숫자). 국내 = kr_daily.pkl · 미국 = Yahoo 2년(고정 목록 약 110). GET /api/stocks/surge?market= (SWR 30분)
   longpick.py    — 장기 AI 순위 (운용 방식 long·half_long, 국내만 — MARKETS): 1년 모멘텀(최근 1개월 뺌)·1년 안정성·52주 고점 근접 백분위 평균.
                    factor_frame(일봉, 253개↑) · rank_table(거래대금 하한 KR 10억) · panel(시뮬레이션용 날짜별 순위, 미래 데이터 없음) ·
                    kr_table(accumulation 의 kr_daily.pkl 전 종목, 파일이 바뀔 때만 다시 계산) · reason(매수 사유). paper_engine.decide 가 lrank 로 사고팖

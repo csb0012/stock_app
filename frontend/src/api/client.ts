@@ -138,6 +138,7 @@ export const stockApi = {
   kr: (symbol: string) => api.get(`/stocks/kr/${symbol}`),
   us: (symbol: string, exchange = "NAS") => api.get(`/stocks/us/${symbol}?exchange=${exchange}`),
   volumeSurge: () => api.get("/stocks/volume-surge"),
+  surge: (market: "KR" | "US") => api.get("/stocks/surge", { params: { market }, timeout: 180_000 }),
   longterm: () => api.get("/stocks/recommendations/longterm"),
   // 장기 보유 분석 (과거 월봉 통계 — 처음엔 수십 초 걸릴 수 있음)
   longtermHorizon: () => api.get("/stocks/recommendations/longterm/horizon", { timeout: 180_000 }),

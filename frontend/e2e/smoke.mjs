@@ -38,6 +38,7 @@ function makeApi(overrides = {}) {
     "GET /api/watchlist/analysis": F.WATCHLIST,
     "GET /api/stocks/recommendations/shortterm": F.RECS,
     "GET /api/stocks/recommendations/longterm": F.RECS,
+    "GET /api/stocks/surge": F.SURGE,
     "GET /api/stocks/search": F.SEARCH,
     "GET /api/stocks/quote/US/AVGO": F.QUOTE_AVGO,
     "GET /api/stocks/screener/kr/trading_value": [],
@@ -408,6 +409,23 @@ async function run() {
       expect(h < 30, `관심 버튼 높이 ${h}px — 글자가 줄바꿈됨`);
     });
   }
+
+  await test("급등주 레이더: 주도 테마 · 신호별 과거 성과(손해 경고) · 종목 · AI 매매엔 안 씀", {}, async (page, api) => {
+    await page.goto(`${BASE}/recommendations`);
+    await page.getByRole("button", { name: /급등주 레이더/ }).click();
+    await page.getByTestId("surge-radar").waitFor();
+    const th = await page.getByTestId("surge-themes").innerText();
+    expect(th.includes("보안주(정보)") && th.includes("+52.1%") && th.includes("아이씨티케이"), `주도 테마: ${th.slice(0, 200)}`);
+    const chase = await page.getByTestId("surge-chase").innerText();
+    expect(chase.includes("-5.41%") && chase.includes("따라 사면 손해였음") && chase.includes("케이씨에스"), `급등 신호: ${chase.slice(0, 300)}`);
+    const near = await page.getByTestId("surge-near_high").innerText();
+    expect(near.includes("+1.3%") && !near.includes("손해였음"), `고점 근접 신호: ${near.slice(0, 200)}`);
+    expect((await page.getByTestId("recs-basis").innerText()).includes("AI 매매에는 안 씀"), "기준 문구 없음");
+    expect(!api.calls.some((c) => c.key === "GET /api/stocks/recommendations/shortterm"), "예전 단기 목록을 아직 받음");
+    await page.getByRole("button", { name: /미국/ }).first().click();
+    await page.waitForTimeout(300);
+    expect(api.calls.some((c) => c.key === "GET /api/stocks/surge" && c.query.includes("market=US")), "미국 레이더 요청 없음");
+  });
 
   await test("장기투자 추천: 국내는 장기 순위순 · 순위 배지 · 미국은 과거 통계순", { api: makeApi({
     "GET /api/stocks/recommendations/longterm": { ...F.RECS, items: [
@@ -1476,12 +1494,9 @@ async function run() {
 
   await test("AI 추천 · 투자종목: 미국 종목 주간거래 표시", {}, async (page) => {
     await page.goto(`${BASE}/recommendations`);
-    await page.getByRole("button", { name: /단기\/스윙/ }).click();
     await page.getByRole("button", { name: /미국/ }).first().click();
     await page.getByText("브로드컴").first().waitFor();
-    expect(await page.getByTestId("daytime-price").count() >= 1, "AI 추천 카드에 주간거래 가격 없음");
-    const t = await text(page);
-    expect(t.includes("목표가 (익절)") && t.includes("손절가"), "AI 추천 카드 가격대 3칸 없음");
+    expect(await page.getByTestId("daytime-price").count() >= 1, "AI 추천(장기) 카드에 주간거래 가격 없음");
     await page.goto(`${BASE}/portfolio`);
     await page.getByText("브로드컴").first().waitFor();
     await page.getByTestId("daytime-price").first().waitFor();

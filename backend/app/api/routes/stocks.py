@@ -483,6 +483,18 @@ async def get_recommendations(kind: str, current_user: User = Depends(get_curren
         _fail(e)
 
 
+@router.get("/surge")
+async def get_surge(market: str = Query("KR"), current_user: User = Depends(get_current_user)):
+    """급등주 레이더 (표시 전용) — 오늘 강한 종목·주도 테마(국내)·신고가 돌파 + 신호별 과거 20거래일 성과 (services/surge.py, 30분 캐시)"""
+    from app.services import surge
+    if market not in ("KR", "US"):
+        raise HTTPException(status_code=400, detail="market 은 KR 또는 US")
+    try:
+        return await surge.get(market)
+    except Exception as e:
+        _fail(e)
+
+
 @router.get("/recommendations/longterm/horizon")
 async def get_longterm_horizon(current_user: User = Depends(get_current_user)):
     """장기투자 추천 후보의 보유 기간 분석 (과거 월봉: 1·3·5·10년 보유 시 이익 확률·수익률 범위, 보유 기간 제안, 최대 낙폭)
