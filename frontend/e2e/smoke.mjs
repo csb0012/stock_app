@@ -1514,7 +1514,9 @@ async function run() {
     expect(!(await page.evaluate(() => localStorage.getItem("token"))), "탈퇴 후 토큰이 남아 있음");
   });
 
-  await test("대시보드: 미국 종목은 현재가 하나만 (주간거래 > 종가 뒤 시간외 > 정규장) · ETF 가 빅테크 위", {}, async (page) => {
+  await test("대시보드: 미국 종목은 현재가 하나만 (주간거래 > 종가 뒤 시간외 > 정규장) · ETF 가 빅테크 위 · 원화 환산", { api: makeApi({
+    "GET /api/market/overview/global_indices": { usdkrw: { price: 1475.5, change: 1.2, change_rate: 0.08, as_of: "2026-11-21", source: "Yahoo Finance" },
+      updated_at: F.BIGTECH.updated_at } }) }, async (page) => {
     await page.goto(`${BASE}/`);
     await page.getByText("브로드컴").waitFor();
     const now = page.getByTestId("us-now");
@@ -1524,6 +1526,9 @@ async function run() {
     expect(t[1].includes("애프터마켓") && t[1].includes("$231.00"), `애플(애프터마켓이 종가 뒤): ${t[1]}`);
     expect(t[2].includes("정규장") && t[2].includes("$476.54") && !t[2].includes("$470.00"), `MSFT(프리마켓은 종가 앞): ${t[2]}`);
     expect((await now.first().getAttribute("title")).includes("정규장 종가 $304.41"), "마우스를 올려도 종가가 안 보임");
+    // 원화 = 현재가 × 환율: 320.53 × 1475.5 = 472,942원
+    expect(t[0].includes("472,942원"), `브로드컴 원화: ${t[0]}`);
+    expect((await page.getByTestId("us-krw").count()) === 3, "원화 환산이 모든 줄에 없음");
     const order = await page.evaluate(() => [...document.querySelectorAll("h2, h3")].map((h) => h.textContent || ""));
     const ie = order.findIndex((x) => x.includes("미국 주요 ETF")), ib = order.findIndex((x) => x.includes("빅테크 동향"));
     expect(ie >= 0 && ib > ie, `순서: ${order.join(" / ")}`);

@@ -95,7 +95,10 @@ export function usNow(item: any): { price: number; rate: number; src: string } {
   return { price: item.price, rate: item.change_rate, src: `${d} ${item.stale ? "종가 ⚠" : "정규장"}` };
 }
 
-function UsRow({ item }: { item: any }) {
+/** 달러 가격의 원화 환산 (Yahoo 원/달러 — 몇 분 늦을 수 있음) */
+export const krw = (usd: number, fx?: number) => (fx && fx > 0 ? `${Math.round(usd * fx).toLocaleString()}원` : null);
+
+function UsRow({ item, fx }: { item: any; fx?: number }) {
   const d = item.as_of ? `${Number(item.as_of.slice(5, 7))}/${Number(item.as_of.slice(8, 10))}` : "";
   const now = item.error ? null : usNow(item);
   const tip = item.error ? "" : [
@@ -104,6 +107,7 @@ function UsRow({ item }: { item: any }) {
     item.ext ? `${item.ext.label} $${item.ext.price.toFixed(2)} (${item.ext.time})` : null,
     item.stale || null,
     "현재가 = 이 중 가장 최근 가격, 등락률은 마지막 정규장 종가 대비",
+    fx ? `원화 = 현재가 × 원/달러 ${fx.toLocaleString(undefined, { maximumFractionDigits: 2 })} (Yahoo, 몇 분 늦을 수 있음)` : null,
   ].filter(Boolean).join("\n");
   return (
     <div style={{
@@ -121,6 +125,7 @@ function UsRow({ item }: { item: any }) {
         <span data-testid="us-now" title={tip} style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
           <span data-testid="us-now-src" style={{ fontSize: 11, color: item.stale && now.price === item.price ? "var(--yellow)" : "var(--text-muted)" }}>{now.src}</span>
           <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>${now.price.toFixed(2)}</span>
+          {krw(now.price, fx) && <span data-testid="us-krw" style={{ fontSize: 12, color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums" }}>≈ {krw(now.price, fx)}</span>}
           <ChangeTag value={now.rate} />
         </span>
       )}
@@ -188,6 +193,7 @@ export default function Dashboard() {
     return { id, data: src.data?.[id], loading: !src.data && src.isLoading, failed: !src.data && src.isError };
   });
   const vix = glQ.data?.vix;
+  const fx = glQ.data?.usdkrw && !glQ.data.usdkrw.error ? glQ.data.usdkrw.price : undefined;
   const latest = [krQ.data?.updated_at, glQ.data?.updated_at].filter(Boolean).sort().pop();
 
   return (
@@ -235,7 +241,7 @@ export default function Dashboard() {
         <SectionError q={etfQ} />
         {etfQ.isLoading ? <Skeleton height={220} /> : etfQ.data && (
           <div className="card" style={{ padding: "4px 16px" }}>
-            {(etfQ.data.items || []).map((item: any) => <UsRow key={item.symbol} item={item} />)}
+            {(etfQ.data.items || []).map((item: any) => <UsRow key={item.symbol} item={item} fx={fx} />)}
           </div>
         )}
       </section>
@@ -246,7 +252,7 @@ export default function Dashboard() {
         <SectionError q={bigQ} />
         {bigQ.isLoading ? <Skeleton height={300} /> : bigQ.data && (
           <div className="card" style={{ padding: "4px 16px" }}>
-            {(bigQ.data.items || []).map((item: any) => <UsRow key={item.symbol} item={item} />)}
+            {(bigQ.data.items || []).map((item: any) => <UsRow key={item.symbol} item={item} fx={fx} />)}
           </div>
         )}
       </section>
