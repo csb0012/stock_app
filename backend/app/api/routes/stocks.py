@@ -133,9 +133,26 @@ def _rec_row(r: dict, extra: dict) -> dict:
     }
 
 
+LONG_TOP_IN_TAB = 10   # 장기 추천 탭에 더하는 국내 장기 순위 상위 종목 수 (사용자 결정 2026-12-02 — 탭을 검증된 1년 장기 순위로)
+
+
+async def _kr_long_list() -> list:
+    """장기 추천 국내 후보 = 고정 목록 + 국내 전 종목 장기 순위(longpick) 상위 LONG_TOP_IN_TAB (순위 계산 실패면 고정 목록만)"""
+    from app.services import longpick
+    try:
+        lt = await asyncio.to_thread(longpick.kr_table)
+    except Exception as e:   # noqa: BLE001 — 순위가 없어도 고정 목록은 보여줌
+        print(f"[recommendations] 장기 순위 실패: {e}")
+        lt = {}
+    have = {c["symbol"] for c in KR_LONGTERM}
+    top = [s for s, _ in sorted(lt.items(), key=lambda kv: kv[1]["lrank"]) if s not in have][:LONG_TOP_IN_TAB]
+    return KR_LONGTERM + [{"symbol": s, "name": (stock_master.get("KR", s) or {}).get("name") or s, "market": "KR"} for s in top]
+
+
 async def _build_longterm() -> dict:
+    kr_list = await _kr_long_list()
     kr, us = await asyncio.gather(
-        analyze_kr_many([c["symbol"] for c in KR_LONGTERM], count=130),
+        analyze_kr_many([c["symbol"] for c in kr_list], count=130),
         analyze_us_many([c["symbol"] for c in US_LONGTERM], period="6mo"),
     )
     return {"raw": {**kr, **us}, "extra": {}}
@@ -188,7 +205,8 @@ async def refresh_base(kind: str):
     cache["data"], cache["ts"] = data, time.time()  # 화면 값은 다음 현재가 갱신(10초 안) 때 새 기본 데이터로 바뀜
 
 
-def _rows_from(raw: dict, extra: dict, kind: str) -> dict:
+def _rows_from(raw: dict, extra: dict, kind: str, long_table: dict | None = None) -> dict:
+    """long_table: 국내 장기 순위(longpick.kr_table) — 장기 탭의 국내 행에 long_rank 로 붙이고 그 순서로 (미국은 검증된 순위가 없어 None)"""
     rows, errors = [], []
     for sym, r in raw.items():
         if "error" in r:
@@ -196,8 +214,12 @@ def _rows_from(raw: dict, extra: dict, kind: str) -> dict:
         elif r.get("category") != "spac":
             # 투자 대가·가치·수급 신호 + 검증된 신호만 장기 점수 보정 (signals.py)
             rows.append(signals.apply_longterm(_rec_row(r, extra.get(sym, {}))))
-    key = (lambda x: x["long_term_score"]) if kind == "longterm" else (lambda x: x["prediction"].get("probability", 0))
-    rows.sort(key=key, reverse=True)
+    if kind == "longterm":
+        for x in rows:
+            x["long_rank"] = (long_table or {}).get(x["symbol"]) if x["market"] == "KR" else None
+        rows.sort(key=lambda x: (x["long_rank"]["lrank"] if x["long_rank"] else 10**9, -x["long_term_score"]))
+    else:
+        rows.sort(key=lambda x: x["prediction"].get("probability", 0), reverse=True)
     return {"items": rows, "errors": errors}
 
 
@@ -243,7 +265,14 @@ async def _live_compute(kind: str) -> dict:
         return out
 
     raw = await asyncio.get_event_loop().run_in_executor(None, recompute)
-    data = _rows_from(raw, base["extra"], kind)
+    lt = None
+    if kind == "longterm":
+        from app.services import longpick
+        try:
+            lt = await asyncio.to_thread(longpick.kr_table)
+        except Exception as e:   # noqa: BLE001 — 순위 없이도 목록은 보여줌
+            print(f"[recommendations] 장기 순위 실패: {e}")
+    data = _rows_from(raw, base["extra"], kind, lt)
 
     prev_probs = {(x["market"], x["symbol"]): x["prediction"]["probability"] for x in (live["items"] if live else [])}
     for x in data["items"]:
@@ -454,13 +483,25 @@ async def get_recommendations(kind: str, current_user: User = Depends(get_curren
         _fail(e)
 
 
+@router.get("/surge")
+async def get_surge(market: str = Query("KR"), current_user: User = Depends(get_current_user)):
+    """급등주 레이더 (표시 전용) — 오늘 강한 종목·주도 테마(국내)·신고가 돌파 + 신호별 과거 20거래일 성과 (services/surge.py, 30분 캐시)"""
+    from app.services import surge
+    if market not in ("KR", "US"):
+        raise HTTPException(status_code=400, detail="market 은 KR 또는 US")
+    try:
+        return await surge.get(market)
+    except Exception as e:
+        _fail(e)
+
+
 @router.get("/recommendations/longterm/horizon")
 async def get_longterm_horizon(current_user: User = Depends(get_current_user)):
     """장기투자 추천 후보의 보유 기간 분석 (과거 월봉: 1·3·5·10년 보유 시 이익 확률·수익률 범위, 보유 기간 제안, 최대 낙폭)
     — 6시간 캐시, 일주일 안이면 이전 값을 먼저 주고 뒤에서 갱신"""
     from app.services import longterm
     try:
-        return await longterm.get(KR_LONGTERM + US_LONGTERM)
+        return await longterm.get(await _kr_long_list() + US_LONGTERM)
     except Exception as e:
         _fail(e)
 

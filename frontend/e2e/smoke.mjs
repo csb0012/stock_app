@@ -4,6 +4,8 @@
 import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import * as F from "./fixtures.mjs";
 import * as PF from "./paper_fixtures.mjs";
 import * as KF from "./kis_fixtures.mjs";
@@ -36,6 +38,7 @@ function makeApi(overrides = {}) {
     "GET /api/watchlist/analysis": F.WATCHLIST,
     "GET /api/stocks/recommendations/shortterm": F.RECS,
     "GET /api/stocks/recommendations/longterm": F.RECS,
+    "GET /api/stocks/surge": F.SURGE,
     "GET /api/stocks/search": F.SEARCH,
     "GET /api/stocks/quote/US/AVGO": F.QUOTE_AVGO,
     "GET /api/stocks/screener/kr/trading_value": [],
@@ -43,6 +46,8 @@ function makeApi(overrides = {}) {
     "GET /api/portfolio/analysis": F.PORTFOLIO,
     "GET /api/chat/status": { model: "규칙 기반", ready: true },
     "GET /api/market/regime": F.REGIME,
+    "GET /api/market/swing": (req) => (new URL(req.url()).searchParams.get("market") === "US"
+      ? { ...F.SWING, market: "US", as_of: "2026-12-03 미국 거래일", indices: [], drops: [], pops: [] } : F.SWING),
     "GET /api/quant": F.QUANT,
     "GET /api/gurus": SF.GURUS,
     "GET /api/gurus/stocks": SF.GURU_STOCKS,
@@ -113,6 +118,7 @@ async function withPage(opts, fn) {
 }
 
 async function test(name, opts, fn) {
+  if (process.env.E2E_ONLY && !name.includes(process.env.E2E_ONLY)) return;   // 하나만 돌려 보기: E2E_ONLY=이름 일부
   const t0 = Date.now();
   try {
     await withPage(opts, fn);
@@ -134,13 +140,21 @@ const text = (page) => page.locator("body").innerText();
 
 // ---------------- 테스트 ----------------
 async function run() {
-  await test("사이드바: 종목검색 메뉴 없음 + 미국 주간거래 상태, /search → 종목탐색", {}, async (page) => {
+  await test("사이드바: 묶음 5개(종목 찾기 등) + 탭 · 미국 주간거래 상태, /search → 종목 찾기", {}, async (page) => {
     await page.goto(`${BASE}/search`);
     await page.waitForURL(/\/screener$/);
     await page.getByText("주간거래 중 (~18:00)").waitFor();
-    const nav = await page.locator(".sidebar").innerText();
-    expect(!nav.includes("종목검색"), "사이드바에 종목검색이 남아 있음");
-    expect(nav.includes("종목탐색"), "사이드바에 종목탐색이 없음");
+    const nav = await page.locator(".sidebar nav").innerText();
+    for (const t of ["대시보드", "AI 추천", "종목 찾기", "내 종목", "AI 모의투자·검증"]) expect(nav.includes(t), `사이드바에 '${t}' 없음: ${nav}`);
+    for (const t of ["퀀트 점수", "매집 탐지", "테마별 주식", "수급 동향", "경제캘린더"]) expect(!nav.includes(t), `사이드바에 '${t}' 가 남아 있음`);
+    const tabs = await page.getByTestId("hub-tabs").innerText();
+    for (const t of ["종목 검색", "퀀트 점수", "가치주", "매집 탐지", "수급", "투자 대가", "테마"]) expect(tabs.includes(t), `종목 찾기 탭에 '${t}' 없음`);
+    await page.getByTestId("hub-tabs").getByText("퀀트 점수").click();
+    await page.waitForURL(/\/quant$/);
+    await page.getByTestId("hub-note").filter({ hasText: "AI 점수의 35%" }).waitFor({ timeout: 5000 });   // 퀀트 탭 설명
+    const active = await page.locator(".sidebar nav a", { hasText: "종목 찾기" }).evaluate((e) => getComputedStyle(e).borderLeftColor);
+    const idle = await page.locator(".sidebar nav a", { hasText: "내 종목" }).evaluate((e) => getComputedStyle(e).borderLeftColor);
+    expect(active !== idle, "다른 탭 화면에서 '종목 찾기' 메뉴가 켜져 보이지 않음");
   });
 
   await test("종목탐색: 검색 → 상세 카드(주간거래·매입가/목표가/손절가·지표·뉴스)", {}, async (page) => {
@@ -248,8 +262,8 @@ async function run() {
     await page.waitForTimeout(300);
     expect((await page.locator(".sidebar").boundingBox()).x >= 0, "☰ 눌러도 메뉴가 안 열림");
     await shot(page, "mobile-menu-open");
-    await page.locator(".sidebar").getByText("경제캘린더").click();
-    await page.waitForURL(/\/calendar$/);
+    await page.locator(".sidebar").getByText("AI 모의투자·검증").click();
+    await page.waitForURL(/\/paper$/);
     await page.waitForTimeout(300);
     expect((await page.locator(".sidebar").boundingBox()).x < 0, "화면을 옮겼는데 메뉴가 안 닫힘");
   });
@@ -398,6 +412,45 @@ async function run() {
     });
   }
 
+  await test("급등주 레이더: 주도 테마 · 신호별 과거 성과(손해 경고) · 종목 · AI 매매엔 안 씀", {}, async (page, api) => {
+    await page.goto(`${BASE}/recommendations`);
+    await page.getByRole("button", { name: /급등주 레이더/ }).click();
+    await page.getByTestId("surge-radar").waitFor();
+    const th = await page.getByTestId("surge-themes").innerText();
+    expect(th.includes("보안주(정보)") && th.includes("+52.1%") && th.includes("아이씨티케이"), `주도 테마: ${th.slice(0, 200)}`);
+    const chase = await page.getByTestId("surge-chase").innerText();
+    expect(chase.includes("-5.41%") && chase.includes("따라 사면 손해였음") && chase.includes("케이씨에스"), `급등 신호: ${chase.slice(0, 300)}`);
+    const near = await page.getByTestId("surge-near_high").innerText();
+    expect(near.includes("+1.3%") && !near.includes("손해였음"), `고점 근접 신호: ${near.slice(0, 200)}`);
+    // 종목 이름이 '아...'·'레...'처럼 잘리지 않음 (거래량 배수까지 있는 긴 이름)
+    const cut = await page.getByTestId("surge-radar").evaluate((root) => [...root.querySelectorAll("*")]
+      .filter((e) => getComputedStyle(e).textOverflow === "ellipsis" && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
+    expect(cut.length === 0, `이름 잘림: ${cut.join(", ")}`);
+    expect((await page.getByTestId("recs-basis").innerText()).includes("AI 매매에는 안 씀"), "기준 문구 없음");
+    expect(!api.calls.some((c) => c.key === "GET /api/stocks/recommendations/shortterm"), "예전 단기 목록을 아직 받음");
+    await page.getByRole("button", { name: /미국/ }).first().click();
+    await page.waitForTimeout(300);
+    expect(api.calls.some((c) => c.key === "GET /api/stocks/surge" && c.query.includes("market=US")), "미국 레이더 요청 없음");
+  });
+
+  await test("장기투자 추천: 국내는 장기 순위순 · 순위 배지 · 미국은 과거 통계순", { api: makeApi({
+    "GET /api/stocks/recommendations/longterm": { ...F.RECS, items: [
+      { ...F.RECS.items[0], long_rank: null },
+      { ...F.RECS.items[0], symbol: "089860", name: "롯데렌탈", long_rank: { lrank: 1, lscore: 99, ln: 766, lmom: 56, lvol: 36, lhigh: -0.4 } },
+      F.RECS.items[1]] } }) }, async (page) => {
+    await page.goto(`${BASE}/recommendations`);
+    await page.getByRole("button", { name: /장기투자 추천/ }).click();
+    await page.getByTestId("long-rank").first().waitFor();
+    const first = await page.locator(".card").filter({ hasText: "장기 순위 1위" }).first().innerText();
+    expect(first.includes("롯데렌탈") && first.includes("766") && first.includes("1년 모멘텀 +56%"), `장기 순위 카드: ${first.slice(0, 200)}`);
+    const body = await page.locator("body").innerText();
+    expect(body.indexOf("롯데렌탈") < body.indexOf("삼성전자"), "국내 장기 순위 1위가 먼저 나와야 함");
+    expect(body.includes("장기 순위순") && body.includes("검증"), "정렬·설명 문구 없음");
+    await page.getByRole("button", { name: /미국/ }).first().click();
+    await page.getByRole("button", { name: "과거 통계 점수순" }).waitFor();
+    expect(await page.getByTestId("long-rank").count() === 0, "미국 카드에 장기 순위 배지가 있으면 안 됨");
+  });
+
   await test("AI 추천·종목 상세: 투자 대가·가치·쌍끌이 신호 배지", { api: makeApi({
     "GET /api/stocks/recommendations/shortterm": { ...F.RECS, items: F.RECS.items.map((x, i) => ({ ...x, signals: i === 0 ? SF.SIGNALS_KR : SF.SIGNALS_US })) },
     "GET /api/stocks/recommendations/longterm": { ...F.RECS, items: F.RECS.items.map((x, i) => ({ ...x, signals: i === 0 ? SF.SIGNALS_KR : SF.SIGNALS_US })) },
@@ -444,9 +497,27 @@ async function run() {
   await test("대시보드: 시장 상태 4개 지수 + 상태별 과거 성과", {}, async (page) => {
     await page.goto(`${BASE}/`);
     const panel = page.getByTestId("market-regime");
-    await panel.getByText("코스닥").waitFor();
+    await panel.getByText("코스닥", { exact: true }).waitFor();
     const t = await panel.innerText();
     for (const s of ["상승 압박", "하락 추세", "상승 추세", "분산일 3"]) expect(t.includes(s), `시장 상태에 '${s}' 없음`);
+    // 지수별 쉬운 설명 (사용자 요청 2026-12-04)
+    const rows = page.getByTestId("regime-explain-row");
+    expect(await rows.count() === 4, `설명 줄 ${await rows.count()}개 (4개여야)`);
+    const kd = await rows.nth(1).innerText();
+    for (const s of ["코스닥 — 하락 추세", "200일선보다 4.2% 아래", "50일선보다 2.1% 아래", "내리는 중", "분산일) 3일", "14거래일째", "오른 비율 48.3% (평소 57.2%"])
+      expect(kd.includes(s), `코스닥 설명에 '${s}' 없음: ${kd}`);
+    expect((await page.getByTestId("regime-explain").innerText()).includes("읽는 법"), "용어 설명 없음");
+    // 지수 ETF 추천 (사용자 요청 2026-12-04): 지수마다 ETF · 매수/분할 매수/관망 · 추천 매수가(통화별)
+    const etf = page.getByTestId("etf-advice");
+    expect(await etf.count() === 4, `ETF 추천 ${await etf.count()}개 (4개여야)`);
+    const acts = await page.getByTestId("etf-action").allInnerTexts();
+    expect(acts[0].startsWith("매수") && acts[1].startsWith("관망") && acts[3].startsWith("분할 매수"), `추천: ${acts.join(" / ")}`);
+    const prices = await page.getByTestId("etf-price").allInnerTexts();
+    expect(prices[0] === "89,455원" && prices[2] === "25,105원" && prices[3] === "162,340원", `추천 매수가: ${prices.join(" / ")}`);
+    const spEtf = await etf.nth(2).innerText();
+    expect(spEtf.includes("TIGER 미국S&P500 (360750)"), `S&P 500 ETF: ${spEtf}`);
+    const kospiEtf = await etf.first().innerText();
+    expect(kospiEtf.includes("KODEX 200 (069500)") && kospiEtf.includes("매도 추천 없음") && kospiEtf.includes("2026-11-20 종가"), `코스피 ETF: ${kospiEtf}`);
     await panel.getByText("상태별 과거 성과").click();
     expect((await panel.innerText()).includes("◀ 지금"), "검증 표에 현재 상태 표시 없음");
     await shot(page, "dashboard-regime");
@@ -639,6 +710,33 @@ async function run() {
     expect(t.includes("실시간 예측에 사용 중") && t.includes("×0.3") && t.includes("RSI") && /원래 \d+(\.\d)?% → 조정 \d+(\.\d)?%/.test(t), `국내 비중: ${t}`);
     const us = await page.getByTestId("fw-US").innerText();
     expect(us.includes("원래 비중 사용") && us.includes("줄일 지표 없음") && !us.includes("×0.3"), `미국 비중: ${us}`);
+  });
+
+  await test("예측 검증: 학습 모델 변형에 수급 + 가치·수익성(PER·PBR·ROE) 변형 · 고르는 규칙", { api: makeApi({
+    "GET /api/predictions/review": { ...RF.REVIEW, model: { ...RF.REVIEW.model, KRFV_base: { n: 52000, trained_until: "2026-11-30",
+      adopted: false, adopt_reason: "방향 적중률 50.6%가 우연 수준을 못 넘음", stack_usable: true, stack_reason: "결합 방향 52.1%·판정 55.0%",
+      walk_forward: {}, rules: {}, stack_eval: {} }, KRFV: null } },
+    "GET /api/predictions/backtest/status": RF.BACKTEST_STATUS }) }, async (page) => {
+    await page.goto(`${BASE}/predictions`);
+    await page.getByText("국내 · 장중/장 마감 후 + 수급 + 가치·수익성(PER·PBR·ROE)").waitFor();
+    const body = await page.locator("body").innerText();
+    expect(body.includes("국내 · 장 시작 전 + 수급 + 가치·수익성(PER·PBR·ROE)"), "장 시작 전 가치 변형 줄 없음");
+    expect(body.includes("결합 사용 중") && body.includes("결합 방향 52.1%·판정 55.0%"), "새 변형 사용 상태 안 보임");
+    expect(body.includes("검증 판정 적중률이 가장 높은 것") && body.includes("수급은 전날까지"), "변형 고르는 규칙 안내 없음");
+    expect(body.includes("수급 과거 기록(네이버 약 2년"), "수급 변형 학습 전 안내가 예전 문구");
+  });
+
+  await test("예측 검증: 미국 시장 상황 변형(USC) 채택 상태 표시", { api: makeApi({
+    "GET /api/predictions/review": { ...RF.REVIEW, model: { ...RF.REVIEW.model, USC: { n: 52000, trained_until: "2026-11-30",
+      adopted: true, adopt_reason: "판정 적중률 51.4% > 규칙 50.0%, 방향 50.7% (기준 50.5%)", stack_usable: false,
+      stack_reason: "결합 판정이 2건뿐 (최소 30건)", walk_forward: {}, rules: {}, stack_eval: {} } } },
+    "GET /api/predictions/backtest/status": RF.BACKTEST_STATUS }) }, async (page) => {
+    await page.goto(`${BASE}/predictions`);
+    const row = page.getByText("미국 + 시장 상황 (VIX·금리·나스닥/러셀)");
+    await row.waitFor();
+    const body = await page.locator("body").innerText();
+    expect(body.includes("판정 적중률 51.4% > 규칙 50.0%"), "USC 채택 사유 안 보임");
+    expect(body.includes("모델 사용 중"), "USC 사용 상태 안 보임");
   });
 
   await test("관심종목 미국: KIS 현재가면 표시 없음 · KIS 실패로 Yahoo 가격이면 'Yahoo·지연 가능' 표시", { api: makeApi({
@@ -909,6 +1007,80 @@ async function run() {
     await page.getByText("설정을 저장했습니다").waitFor();
     const b = JSON.parse(api.calls.find((c) => c.key === "PUT /api/kis/config").body);
     expect(b.limits.max_orders_day === 5 && b.params.stop_pct === 7 && b.totp_code === "998877", `설정 요청: ${JSON.stringify(b)}`);
+  });
+
+  await test("운용 방식: KIS 국내 반반 표시 · 방식 고르기(2단계 저장 요청에 strategy)", { api: adminApi({
+    "GET /api/kis/status": { ...KF.KIS_STATUS, strategy: { key: "half", label: "반반 — 지수 ETF 50% + AI 종목 교체 50%", default: "half", is_default: true, options: { ai: "AI 종목 매매", etf: "지수 ETF 보유", half: "반반 — 지수 ETF 50% + AI 종목 교체 50%" }, core: { symbol: "069500", name: "KODEX 200", share: 50 }, rotation: { max_positions: 10, stop_pct: 25, take_pct: 100, max_hold: 20 } } },
+    "PUT /api/kis/config": { limits: KF.KIS_STATUS.limits, params: KF.KIS_STATUS.params, message: "설정을 저장했습니다" } }) }, async (page, api) => {
+    await page.goto(`${BASE}/kis`);
+    const line = await page.getByTestId("kis-status").getByTestId("strategy-line").innerText();
+    for (const t of ["운용 방식", "반반", "KODEX 200(069500) 50% 계속 보유", "손절·목표가 없음", "상위 10종목 20거래일 교체", "손절 25%", "1회 매수 한도"])
+      expect(line.includes(t), `운용 방식 줄에 '${t}' 없음: ${line}`);
+    const cfg = page.getByTestId("kis-config");
+    const sel = cfg.getByTestId("kis-strategy");
+    expect((await sel.inputValue()) === "", "저장값 없음인데 기본이 선택 안 됨");
+    expect((await sel.innerText()).includes("기본 — 반반"), "기본 옵션 문구 없음");
+    await sel.selectOption("ai");
+    await cfg.getByLabel("설정 2단계 코드").fill("998877");
+    await cfg.getByRole("button", { name: "저장" }).click();
+    await page.getByText("설정을 저장했습니다").waitFor();
+    const b = JSON.parse(api.calls.find((c) => c.key === "PUT /api/kis/config").body);
+    expect(b.params.strategy === "ai", `저장 요청 strategy: ${JSON.stringify(b.params)}`);
+  });
+
+  await test("장기 AI: KIS 국내 반반(장기) 표시 · 장기 종목은 손절·목표 없음 · 방식 저장", { api: adminApi({
+    "GET /api/kis/status": { ...KF.KIS_STATUS,
+      strategy: { key: "half_long", label: "반반(장기) — 지수 ETF 50% + 장기 AI 50%", default: "half", is_default: false,
+        options: { ai: "AI 종목 매매", etf: "지수 ETF 보유", half: "반반 — 지수 ETF 50% + AI 종목 교체 50%", long: "장기 AI — 장기 순위 상위 10종목 보유", half_long: "반반(장기) — 지수 ETF 50% + 장기 AI 50%" },
+        core: { symbol: "069500", name: "KODEX 200", share: 50 }, rotation: null, long: { top: 10, keep: 20, factors: ["1년 모멘텀", "안정성", "52주 고점 근접"] } },
+      balance: { ...KF.KIS_STATUS.balance, holdings: [{ ...KF.KIS_STATUS.balance.holdings[0], no_exit: true }] } },
+    "PUT /api/kis/config": { limits: KF.KIS_STATUS.limits, params: KF.KIS_STATUS.params, message: "설정을 저장했습니다" } }) }, async (page, api) => {
+    await page.goto(`${BASE}/kis`);
+    const line = await page.getByTestId("kis-status").getByTestId("strategy-line").innerText();
+    for (const t of ["반반(장기)", "KODEX 200(069500) 50%", "장기 순위(1년 모멘텀·안정성·52주 고점 근접) 상위 10종목", "20위 밖으로 밀리면 교체", "손절·목표가·보유일 없음"])
+      expect(line.includes(t), `운용 방식 줄에 '${t}' 없음: ${line}`);
+    expect(!line.includes("거래일 교체"), `장기 AI 인데 20일 교체 문구: ${line}`);
+    const st = await page.getByTestId("kis-status").innerText();
+    expect(!st.includes("176,700"), "장기 종목인데 손절가가 보임");
+    const cfg = page.getByTestId("kis-config");
+    const sel = cfg.getByTestId("kis-strategy");
+    expect((await sel.innerText()).includes("장기 AI — 장기 순위 상위 10종목 보유"), "장기 AI 옵션 없음");
+    // 정해진 규칙 방식이면 AI 매매 규칙(손절·익절·보유일…)은 숨김 → 'AI 종목 매매'를 고르면 나타남 (사용자 요청 2026-12-04)
+    await cfg.getByTestId("kis-rules-hidden").waitFor();
+    expect(!(await cfg.innerText()).includes("매수 기준 AI 점수") && await cfg.getByTestId("kis-ai-exit").count() === 0, "반반(장기)인데 AI 매매 규칙 칸이 보임");
+    await sel.selectOption("ai");
+    await cfg.getByTestId("kis-ai-exit").waitFor();
+    expect((await cfg.innerText()).includes("매수 기준 AI 점수") && await cfg.getByTestId("kis-rules-hidden").count() === 0, "AI 종목 매매인데 규칙 칸이 없음");
+    await sel.selectOption("long");
+    await cfg.getByLabel("설정 2단계 코드").fill("998877");
+    await cfg.getByRole("button", { name: "저장" }).click();
+    await page.getByText("설정을 저장했습니다").waitFor();
+    const b = JSON.parse(api.calls.find((c) => c.key === "PUT /api/kis/config").body);
+    expect(b.params.strategy === "long", `저장 요청 strategy: ${JSON.stringify(b.params)}`);
+  });
+
+  await test("운용 방식: AI 모의투자 계좌에 미국 SPY 보유 표시 · 계좌 만들 때 방식 고르기", { api: makeApi({
+    "GET /api/paper/config": { ...PF.PAPER_CONFIG, strategies: { ai: "AI 종목 매매", etf: "지수 ETF 보유", half: "반반 — 지수 ETF 50% + AI 종목 교체 50%", long: "장기 AI — 장기 순위 상위 10종목 보유", half_long: "반반(장기) — 지수 ETF 50% + 장기 AI 50%" },
+      default_strategy: { KR: "half_long", US: "etf" }, core_etf: { KR: { symbol: "069500", name: "KODEX 200" }, US: { symbol: "SPY", name: "SPDR S&P 500 ETF" } },
+      rotation: { max_positions: 10, stop_pct: 25, take_pct: 100, max_hold: 20 }, strategy_markets: { long: ["KR"], half_long: ["KR"] },
+      long: { top: 10, keep: 20, factors: ["1년 모멘텀", "안정성", "52주 고점 근접"] } },
+    "GET /api/paper/accounts/1": { ...PF.PAPER_ACCOUNT, strategy: { key: "etf", label: "지수 ETF 보유", default: "etf", is_default: true, options: { ai: "AI 종목 매매", etf: "지수 ETF 보유", half: "반반 — 지수 ETF 50% + AI 종목 교체 50%" }, core: { symbol: "SPY", name: "SPDR S&P 500 ETF", share: 100 }, rotation: null } } }) }, async (page) => {
+    await page.goto(`${BASE}/paper`);
+    const d = page.getByTestId("account-detail");
+    await d.waitFor();
+    const line = await d.getByTestId("strategy-line").innerText();
+    expect(line.includes("지수 ETF 보유") && line.includes("SPDR S&P 500 ETF(SPY) 100% 계속 보유") && line.includes("(기본)"), `계좌 운용 방식: ${line}`);
+    await page.getByTestId("account-new").click();
+    const sel = page.getByTestId("param-strategy").first();
+    await sel.waitFor();
+    const opts = await sel.innerText();
+    expect(opts.includes("기본 — 국내 반반(장기)") && opts.includes("미국 지수 ETF 보유") && opts.includes("AI 종목 매매"), `방식 고르기: ${opts}`);
+    expect(opts.includes("장기 AI — 장기 순위 상위 10종목 보유 (국내만)"), `장기 AI 옵션(국내만): ${opts}`);
+    await page.getByTestId("param-rules-hidden").first().waitFor();                       // 기본(정해진 규칙) → 매매 규칙 숨김
+    expect(await page.getByRole("button", { name: /매매 규칙/ }).count() === 0, "기본 방식인데 매매 규칙 버튼이 보임");
+    await sel.selectOption("ai");
+    await page.getByRole("button", { name: /매매 규칙/ }).first().click();
+    await page.getByTestId("param-max_positions").first().waitFor();
   });
 
   await test("KIS 모의투자: AI 자동 매매 켜짐 표시 · 끄기 체크(2단계 저장) · KIS 키 사용 기록", { api: adminApi({
@@ -1342,24 +1514,59 @@ async function run() {
     page.once("dialog", (d) => d.accept());
     await btn.click();
     await page.waitForURL(/\/login$/);
-    await page.getByTestId("login-notice").waitFor();
+    await page.getByTestId("login-notice").waitFor({ timeout: 8000 }).catch(async (e) => {
+      throw new Error(`탈퇴 후 로그인 화면 알림이 안 보임 — url=${page.url()} body=${(await page.locator("body").innerText()).slice(0, 300)} calls=${api.calls.slice(-6).map((c) => c.key).join(",")}`);
+    });
     expect(!(await page.evaluate(() => localStorage.getItem("token"))), "탈퇴 후 토큰이 남아 있음");
   });
 
-  await test("대시보드: 빅테크 브로드컴 주간거래 표시", {}, async (page) => {
+  await test("대시보드: 장중 급변 — 고점 대비 급락·반전·이유·오늘 뉴스 · 더 보기 · 미국 전환", {}, async (page) => {
+    await page.goto(`${BASE}/`);
+    const panel = page.getByTestId("swing-panel");
+    await panel.getByText("SK하이닉스").waitFor();
+    const idx = await page.getByTestId("swing-indices").innerText();
+    expect(idx.includes("코스피") && idx.includes("고점 대비 -5.6%") && idx.includes("163종목"), `지수 줄: ${idx}`);
+    const first = await page.getByTestId("swing-row").first().innerText();
+    for (const t of ["상승→하락 반전", "장중 +7.0%까지", "지금 -3.3%", "고점 대비 -9.6%", "시장 전체가 같이 밀림", "'반도체' 테마 5종목", "오픈AI", "1,293,000원"])
+      expect(first.includes(t), `하이닉스 줄에 '${t}' 없음: ${first}`);
+    expect(await page.getByTestId("swing-news").first().locator("a").getAttribute("target") === "_blank", "뉴스 링크가 새 창이 아님");
+    // 급락 7개 중 6개만 → 더 보기
+    expect(await page.getByTestId("swing-row").count() === 7, `처음 줄 수 ${await page.getByTestId("swing-row").count()} (급락 6 + 급등 1)`);
+    await panel.getByText("1종목 더 보기").click();
+    expect(await page.getByTestId("swing-row").count() === 8, "더 보기 후 8줄이 아님");
+    expect((await panel.innerText()).includes("뉴스 조회 실패: 테스트"), "뉴스 실패 표시 없음");
+    await noHScroll(page);
+    await page.getByTestId("swing-US").click();
+    await panel.getByText("2026-12-03 미국 거래일").waitFor();
+    expect(await page.getByTestId("swing-row").count() === 0 && (await panel.innerText()).includes("없음"), "미국 빈 목록 표시 이상");
+    await shot(page, "dashboard-swing");
+  });
+
+  await test("대시보드: 미국 종목은 현재가 하나만 (주간거래 > 종가 뒤 시간외 > 정규장) · ETF 가 빅테크 위 · 원화 환산", { api: makeApi({
+    "GET /api/market/overview/global_indices": { usdkrw: { price: 1475.5, change: 1.2, change_rate: 0.08, as_of: "2026-11-21", source: "Yahoo Finance" },
+      updated_at: F.BIGTECH.updated_at } }) }, async (page) => {
     await page.goto(`${BASE}/`);
     await page.getByText("브로드컴").waitFor();
-    const row = await page.getByText("브로드컴").locator("xpath=ancestor::div[2]").innerText();
-    expect(row.includes("주간거래") && row.includes("$320.53") && row.includes("$304.41"), `브로드컴 줄: ${row}`);
+    const now = page.getByTestId("us-now");
+    const t = await now.allInnerTexts();
+    // 브로드컴: 주간거래 $320.53 (종가 $304.41 대비 +5.30%), 정규장 종가는 화면에 따로 안 보임
+    expect(t[0].includes("주간거래") && t[0].includes("$320.53") && t[0].includes("5.30") && !t[0].includes("$304.41"), `브로드컴: ${t[0]}`);
+    expect(t[1].includes("애프터마켓") && t[1].includes("$231.00"), `애플(애프터마켓이 종가 뒤): ${t[1]}`);
+    expect(t[2].includes("정규장") && t[2].includes("$476.54") && !t[2].includes("$470.00"), `MSFT(프리마켓은 종가 앞): ${t[2]}`);
+    expect((await now.first().getAttribute("title")).includes("정규장 종가 $304.41"), "마우스를 올려도 종가가 안 보임");
+    // 원화 = 현재가 × 환율: 320.53 × 1475.5 = 472,942원
+    expect(t[0].includes("472,942원"), `브로드컴 원화: ${t[0]}`);
+    expect((await page.getByTestId("us-krw").count()) === 3, "원화 환산이 모든 줄에 없음");
+    const order = await page.evaluate(() => [...document.querySelectorAll("h2, h3")].map((h) => h.textContent || ""));
+    const ie = order.findIndex((x) => x.includes("미국 주요 ETF")), ib = order.findIndex((x) => x.includes("빅테크 동향"));
+    expect(ie >= 0 && ib > ie, `순서: ${order.join(" / ")}`);
   });
 
   await test("AI 추천 · 투자종목: 미국 종목 주간거래 표시", {}, async (page) => {
     await page.goto(`${BASE}/recommendations`);
     await page.getByRole("button", { name: /미국/ }).first().click();
     await page.getByText("브로드컴").first().waitFor();
-    expect(await page.getByTestId("daytime-price").count() >= 1, "AI 추천 카드에 주간거래 가격 없음");
-    const t = await text(page);
-    expect(t.includes("목표가 (익절)") && t.includes("손절가"), "AI 추천 카드 가격대 3칸 없음");
+    expect(await page.getByTestId("daytime-price").count() >= 1, "AI 추천(장기) 카드에 주간거래 가격 없음");
     await page.goto(`${BASE}/portfolio`);
     await page.getByText("브로드컴").first().waitFor();
     await page.getByTestId("daytime-price").first().waitFor();
@@ -1641,8 +1848,10 @@ async function waitServer(url, ms = 20000) {
   throw new Error(`미리보기 서버가 안 뜸: ${url}`);
 }
 
-const server = spawn("npx", ["vite", "preview", "--port", String(PORT), "--strictPort", "--host", "127.0.0.1"],
-  { cwd: new URL("..", import.meta.url).pathname, stdio: "ignore" });
+// node 로 vite 를 직접 실행 (Windows 에서 spawn("npx") 는 ENOENT, URL.pathname 은 /C:/... 라 cwd 로 못 씀)
+const root = fileURLToPath(new URL("..", import.meta.url));
+const server = spawn(process.execPath, [join(root, "node_modules", "vite", "bin", "vite.js"), "preview", "--port", String(PORT),
+  "--strictPort", "--host", "127.0.0.1"], { cwd: root, stdio: "ignore" });
 try {
   await waitServer(`${BASE}/`);
   browser = await chromium.launch();

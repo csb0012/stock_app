@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import StrategyLine from "../components/StrategyLine";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, History, Play, RefreshCw, Trash2, Pause, Info, ChevronDown, ChevronUp, Square } from "lucide-react";
 import { paperApi, errMsg, type PaperParams } from "../api/client";
@@ -76,8 +77,21 @@ const statGrid: React.CSSProperties = { display: "grid", gridTemplateColumns: "r
 function ParamsForm({ cfg, value, onChange, sim }: { cfg: any; value: PaperParams; onChange: (v: PaperParams) => void; sim?: boolean }) {
   const [open, setOpen] = useState(false);
   if (!cfg) return null;
+  const rulesOn = !cfg.strategies || value.strategy === "ai";   // 기본(국내 반반(장기)·미국 ETF)·반반·장기 AI 는 정해진 규칙
   return (
     <div style={{ marginTop: 8 }}>
+      {cfg.strategies && (
+        <label style={{ fontSize: 12, color: "var(--text-secondary)", display: "flex", flexDirection: "column", gap: 4, marginBottom: 8, maxWidth: 420 }}>
+          운용 방식
+          <select className="input" data-testid="param-strategy" value={value.strategy ?? ""}
+            onChange={(e) => onChange({ ...value, strategy: (e.target.value || null) as PaperParams["strategy"] })}>
+            <option value="">기본 — 국내 {cfg.strategies[cfg.default_strategy.KR]} · 미국 {cfg.strategies[cfg.default_strategy.US]} (추천)</option>
+            {Object.entries(cfg.strategies as Record<string, string>).map(([k, v]) => <option key={k} value={k}>{v}{cfg.strategy_markets?.[k] ? ` (${cfg.strategy_markets[k].map((m: string) => m === "KR" ? "국내" : "미국").join("·")}만)` : ""}</option>)}
+          </select>
+          <span style={{ fontSize: 11, color: "var(--text-muted)" }}>지수 ETF(국내 {cfg.core_etf.KR.name} · 미국 {cfg.core_etf.US.name})는 손절·목표 없이 계속 보유. 반반의 AI 쪽은 상위 {cfg.rotation.max_positions}종목 {cfg.rotation.max_hold}거래일 교체·손절 {cfg.rotation.stop_pct}%.
+            {cfg.long && ` 장기 AI 는 장기 순위(${cfg.long.factors.join("·")}) 상위 ${cfg.long.top}종목, ${cfg.long.keep}위 밖이면 교체, 손절 없음.`} (아래 고급 설정 대신)</span>
+        </label>
+      )}
       <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginBottom: 6 }} data-testid="improve-options">
         {Object.entries((cfg.options || {}) as Record<string, any>).filter(([, o]) => sim || !o.sim_only).map(([k, o]) => (
           <label key={k} style={{ fontSize: 12, color: "var(--text-secondary)", display: "flex", alignItems: "center", gap: 6 }}>
@@ -87,10 +101,16 @@ function ParamsForm({ cfg, value, onChange, sim }: { cfg: any; value: PaperParam
           </label>
         ))}
       </div>
+      {!rulesOn ? (
+        <p data-testid="param-rules-hidden" style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+          매매 규칙(최대 종목 수·AI 점수 기준·손절·익절·보유일)은 'AI 종목 매매' 방식에서만 씁니다 — 지금 고른 방식은 정해진 규칙이라 숨김
+        </p>
+      ) : (
       <button type="button" className="btn btn-ghost" style={{ fontSize: 12, padding: "4px 8px" }} onClick={() => setOpen(!open)}>
         {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />} 매매 규칙 (고급 설정)
       </button>
-      {open && (
+      )}
+      {open && rulesOn && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 8, marginTop: 8 }}>
           {Object.entries(cfg.params as Record<string, any>).map(([k, p]) => (
             <label key={k} style={{ fontSize: 12, color: "var(--text-secondary)" }}>
@@ -218,7 +238,7 @@ function PositionsTable({ positions, market, testid }: { positions: any[]; marke
               <strong style={{ color: pctColor(p.ret_pct) }}>{pct(p.ret_pct)}</strong>
             </div>
             <div style={rowSub}>{p.qty.toLocaleString()}주 · 매입 {fmtPrice(p.avg_price, market)} → 현재 {fmtPrice(p.last, market)}</div>
-            <div style={rowSub}>손절 <span style={{ color: "var(--red)" }}>{fmtPrice(p.stop, market)}</span> · 목표 <span style={{ color: "var(--green)" }}>{fmtPrice(p.target, market)}</span> · 보유 {p.hold_days}일</div>
+            <div style={rowSub}>{p.no_exit ? "손절·목표 없음 (계속 보유)" : <>손절 <span style={{ color: "var(--red)" }}>{fmtPrice(p.stop, market)}</span> · 목표 <span style={{ color: "var(--green)" }}>{fmtPrice(p.target, market)}</span></>} · 보유 {p.hold_days}일</div>
             {p.reason && <div style={{ fontSize: 11.5, color: "var(--text-secondary)", lineHeight: 1.5 }}>{p.reason}</div>}
           </div>
         ))}
@@ -241,8 +261,8 @@ function PositionsTable({ positions, market, testid }: { positions: any[]; marke
               <td style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>{fmtPrice(p.avg_price, market)}</td>
               <td style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>{fmtPrice(p.last, market)}</td>
               <td style={{ padding: "6px 8px", fontWeight: 600, color: pctColor(p.ret_pct) }}>{pct(p.ret_pct)}</td>
-              <td style={{ padding: "6px 8px", whiteSpace: "nowrap", color: "var(--red)" }}>{fmtPrice(p.stop, market)}</td>
-              <td style={{ padding: "6px 8px", whiteSpace: "nowrap", color: "var(--green)" }}>{fmtPrice(p.target, market)}</td>
+              <td style={{ padding: "6px 8px", whiteSpace: "nowrap", color: p.no_exit ? "var(--text-muted)" : "var(--red)" }}>{p.no_exit ? "없음" : fmtPrice(p.stop, market)}</td>
+              <td style={{ padding: "6px 8px", whiteSpace: "nowrap", color: p.no_exit ? "var(--text-muted)" : "var(--green)" }}>{p.no_exit ? "없음" : fmtPrice(p.target, market)}</td>
               <td style={{ padding: "6px 8px" }}>{p.hold_days}일</td>
             </tr>
           ))}
@@ -516,6 +536,7 @@ function AccountDetail({ id, onDeleted }: { id: number; onDeleted: () => void })
       {run.isSuccess && <p style={{ fontSize: 12, color: "var(--accent)", marginBottom: 8 }}>{(run.data as any)?.data?.message}</p>}
       {d.last_error && <p style={{ fontSize: 12, color: "var(--red)", marginBottom: 8 }} data-testid="account-error">⚠ {d.last_error}</p>}
       {d.price_error && <p style={{ fontSize: 12, color: "var(--yellow)", marginBottom: 8 }}>⚠ {d.price_error}</p>}
+      {d.strategy && <p style={{ marginBottom: 8 }}><StrategyLine st={d.strategy} /></p>}
       {!d.active && <p style={{ fontSize: 12, color: "var(--yellow)", marginBottom: 8 }}>자동 매매가 멈춰 있습니다 — 장 마감 후 판단·개장 체결·손절을 하지 않습니다</p>}
 
       <div style={statGrid}>

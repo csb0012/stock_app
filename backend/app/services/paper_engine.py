@@ -37,7 +37,7 @@ import numpy as np
 import pandas as pd
 from datetime import date, timedelta
 
-from app.services import quant, accumulation
+from app.services import quant, accumulation, longpick
 from app.services.analysis import calc_technical_indicators, predict_next_day
 from app.services.market_regime import regime_frame
 from app.services.market_calendar import is_trading_day
@@ -80,6 +80,7 @@ PARAM_LABELS = {
     "entry_guard": "급변 보호 (비싸게 출발하면 기다림 · 급락 출발이면 안 삼)",
     "ai_exit": "AI 매도 판단 (익절 보류·이익 지키기·손절 보류·보유일 연장, 강제 손절선은 지킴)",
     "avg_down": "물타기 (손절선 아래 + AI 강세면 처음 금액의 절반 1번)",
+    "strategy": "운용 방식",
 }
 # 급변 보호 (KIS 모의투자 주문의 장중 규칙을 일봉으로 근사 — 장중 순서를 모르니 시가·저가로만):
 #   시가가 판단 종가보다 +GUARD_GAP% 넘게 높으면 → 그날 저가가 종가×(1+GUARD_GAP%) 까지 내려오면 그 값에 삼, 아니면 안 삼
@@ -92,8 +93,80 @@ HOLD_EXT = 2.0               # 보유일 연장: 최대 보유일의 몇 배까�
 AVG_DOWN_RATIO = 0.5         # 물타기 금액 = 처음 산 금액 × 이 값 (한 번만)
 
 
-def clean_params(raw: dict | None) -> dict:
-    """사용자 입력 → 범위 안의 값 (범위 밖이면 ValueError — 조용히 바꾸지 않음)"""
+# ---------------- 운용 방식 (사용자 결정 2026-12-02) ----------------
+# 10·20년(국내·미국 Yahoo 일봉) + 지수 최대 기간(S&P500 98년·코스피 29년) 과거 시뮬레이션에서 AI 종목 매매(기존)가
+# 지수 ETF 보유보다 연 7~14%p 낮았음 → 미국 = SPY 보유, 국내 = 반반(KODEX 200 50% + AI 10종목 20일 교체 50%).
+# 'ai' 는 예전 방식 그대로 (사용자가 계좌 설정에서 고를 수 있음).
+# 2026-12-02 (사용자 결정): 국내 기본을 '반반(장기)' 로 — 앱 엔진 20년 연 11.7% vs 반반(20일 교체) 7.8% vs KODEX 200 8.7% (longpick.py)
+STRATEGIES = {"ai": "AI 종목 매매", "etf": "지수 ETF 보유",
+              "half": "반반 — 지수 ETF 50% + AI 종목 교체 50%",
+              "long": "장기 AI — 장기 순위 상위 10종목 보유",
+              "half_long": "반반(장기) — 지수 ETF 50% + 장기 AI 50%"}
+# 장기 AI(longpick) 는 검증을 통과한 시장에서만 고를 수 있음 (미국은 같은 순위가 동일 비중보다 연 −5~−7%p)
+LONG_STRATEGIES = ("long", "half_long")
+STRATEGY_MARKETS = {k: longpick.MARKETS for k in LONG_STRATEGIES}
+DEFAULT_STRATEGY = {"KR": "half_long", "US": "etf"}
+DEFAULT_STRATEGY_REAL = dict(DEFAULT_STRATEGY)   # 테스트가 기본값을 바꿔도 실제 값을 확인할 수 있게
+CORE_ETF = {"KR": ("069500", "KODEX 200"), "US": ("SPY", "SPDR S&P 500 ETF")}
+CORE_SHARE = {"etf": 1.0, "half": 0.5, "half_long": 0.5}     # 지수 ETF 목표 비중 (자산 대비)
+CORE_BAND = 0.10                            # 반반: ETF 비중이 목표보다 이만큼 넘게 모자라면 채움 (자주 사고팔지 않게)
+# 반반의 AI 쪽 규칙 — 10·20년 검증에서 가장 나았던 '상위 10종목 20거래일 교체 + 손절 25%' (목표가·추격 손절·추세 필터·확률 조건 없음)
+ROTATION = {"max_positions": 10, "stop_pct": 25.0, "take_pct": 100.0, "max_hold": 20, "trailing": False,
+            "trend_filter": False, "buy_score": 50, "sell_score": 20, "prob_filter": False}
+# 장기 AI 규칙 (사용자 요청 2026-12-02 — '장기적으로 오를까'로 갈아엎기): 장기 순위 상위 TOP 종목을 같은 금액씩,
+# 순위가 KEEP 위 밖으로 밀리면 교체. 손절·목표가·보유일·시장 상태 비중 제한·이벤트 절반 없음 (20년 검증 그대로).
+# stop_pct·take_pct·max_hold 는 범위 안의 값으로 두기만 하고 hold_long 이면 쓰지 않음
+LONG = {"max_positions": longpick.TOP, "keep_rank": longpick.KEEP, "stop_pct": 30.0, "take_pct": 100.0, "max_hold": 120,
+        "trailing": False, "trend_filter": False, "buy_score": 50, "sell_score": 20, "prob_filter": False,
+        "hold_long": True, "ai_exit": False, "avg_down": False}
+
+
+def strategy_options(market: str) -> dict:
+    return {k: v for k, v in STRATEGIES.items() if market in STRATEGY_MARKETS.get(k, (market,))}
+
+
+def strategy_of(params: dict | None, market: str) -> str:
+    s = (params or {}).get("strategy")
+    return s if s in strategy_options(market) else DEFAULT_STRATEGY[market]
+
+
+def effective_params(params: dict | None, market: str) -> dict:
+    """저장된 계좌 설정 → 실제로 쓰는 규칙 (운용 방식 반영). 반반이면 AI 쪽은 ROTATION 규칙으로 바꿔 씀.
+    core_symbol = 계속 보유하는 지수 ETF (손절·목표·보유일로 안 팖), 없으면 None"""
+    p = dict(params or {})
+    s = strategy_of(p, market)
+    p["strategy"] = s
+    p["core_symbol"] = CORE_ETF[market][0] if s in CORE_SHARE else None
+    if s == "half":
+        p.update(ROTATION)
+    if s in LONG_STRATEGIES:
+        p.update(LONG)
+    p.setdefault("prob_filter", True)
+    return p
+
+
+def strategy_view(params: dict | None, market: str) -> dict:
+    """화면용: 지금 쓰는 운용 방식 · 지수 ETF · 반반 AI 쪽 규칙 · 고를 수 있는 방식"""
+    s = strategy_of(params, market)
+    sym, name = CORE_ETF[market]
+    return {"key": s, "label": STRATEGIES[s], "default": DEFAULT_STRATEGY[market],
+            "is_default": not (params or {}).get("strategy"), "options": strategy_options(market),
+            "core": {"symbol": sym, "name": name, "share": int(CORE_SHARE[s] * 100)} if s in CORE_SHARE else None,
+            "rotation": ROTATION if s == "half" else None,
+            "long": ({"top": longpick.TOP, "keep": longpick.KEEP, "factors": [n for _, n in longpick.FACTORS]}
+                     if s in LONG_STRATEGIES else None)}
+
+
+def core_item(params: dict | None, market: str) -> dict | None:
+    """판단 후보에 꼭 넣을 지수 ETF ({symbol, name}) — 운용 방식이 ETF 를 쓰지 않으면 None"""
+    if strategy_of(params, market) not in CORE_SHARE:
+        return None
+    sym, name = CORE_ETF[market]
+    return {"symbol": sym, "name": name}
+
+
+def clean_params(raw: dict | None, market: str | None = None) -> dict:
+    """사용자 입력 → 범위 안의 값 (범위 밖이면 ValueError — 조용히 바꾸지 않음). market 을 주면 그 시장에서 못 고르는 운용 방식도 거부"""
     raw = raw or {}
     out = {}
     for k, (dflt, lo, hi) in PARAMS.items():
@@ -115,6 +188,12 @@ def clean_params(raw: dict | None) -> dict:
     out["entry_guard"] = bool(raw.get("entry_guard", True))
     out["ai_exit"] = bool(raw.get("ai_exit", False))
     out["avg_down"] = bool(raw.get("avg_down", False))
+    st = raw.get("strategy")
+    if st not in (None, "") and st not in STRATEGIES:
+        raise ValueError(f"운용 방식은 {', '.join(STRATEGIES)} 중 하나 (입력 {st})")
+    if st and market and st not in strategy_options(market):
+        raise ValueError(f"'{STRATEGIES[st]}' 는 {market} 시장에서 쓸 수 없음 — 과거 검증을 통과하지 못함")
+    out["strategy"] = st or None          # None = 시장별 기본 (국내 반반 · 미국 ETF)
     return out
 
 
@@ -153,9 +232,12 @@ def ride(p: dict, params: dict) -> str:
             f"다음 검토 {(p['target'] / p['avg'] - 1) * 100:+.1f}%")
 
 
-def live_exit(p: dict, px: float, params: dict) -> tuple | None:
+def live_exit(p: dict, px: float, params: dict, sym: str | None = None) -> tuple | None:
     """장중 현재가 px 로 보유 종목 확인 → None 또는 (종류, 메모).
-    종류: 'hard' 강제 손절 · 'stop' 손절 · 'target' 목표가 매도 · 'ride' 익절 보류(p 의 손절·목표를 바꿈) · 'hold' 손절 보류"""
+    종류: 'hard' 강제 손절 · 'stop' 손절 · 'target' 목표가 매도 · 'ride' 익절 보류(p 의 손절·목표를 바꿈) · 'hold' 손절 보류
+    sym 이 운용 방식의 지수 ETF(params.core_symbol)면 None — 계속 보유"""
+    if (sym is not None and sym == params.get("core_symbol")) or params.get("hold_long"):
+        return None   # 지수 ETF · 장기 AI 는 손절·목표가 없음
     if params.get("ai_exit") and px <= hard_stop(p, params):
         return "hard", f"강제 손절선(첫 매입가 −{hard_pct(params):g}%) 도달 — AI 판단과 상관없이 매도"
     if px <= p["stop"]:
@@ -254,6 +336,47 @@ def adaptive_weights(feats: dict, labels: dict, day: str) -> dict | None:
     return {"weights": w, "ic": {k: round(v, 3) for k, v in ic.items()}, "dates": len(usable), "fallback": tot <= 0}
 
 
+QHIST_GAP = 10               # 퀀트 과거 기록은 그 날짜 이전 가장 가까운 기록일이 이 일수(달력) 안일 때만 씀
+
+
+def align_past(feats: dict, last: str, past_prob: dict | None, qhist: dict | None) -> tuple:
+    """학습형 비중(adaptive_weights)을 매길 과거 행을 '오늘 판단에 쓰는 신호'와 같은 것으로 맞춤 → (새 feats, 설명).
+    2026-12-01 전엔 과거는 규칙 점수 확률·후보끼리 가격 요인만의 퀀트로 채점하고, 오늘은 학습 모델 확률·전 종목 퀀트(가치·수익성·수급 포함)를
+    써서 '맞은 정도'를 다른 신호로 재고 있었음.
+    - past_prob {(기준일, 종목): 확률} = 백테스트에 저장된 walk-forward AI 확률(그날까지 데이터로 학습한 모델). 이게 있는 종목만 그 날짜에 남김.
+      쓸 수 있는 날짜(종목 5개↑)가 ADAPT_MIN_DATES 보다 적으면 원래 값(규칙 점수 확률)
+    - qhist {날짜: {종목: 백분위}} = 전 종목 퀀트 과거 기록(quant.history, 그날까지 결과로 정한 비중). 그 날 이전 가장 가까운 기록일(QHIST_GAP 일 안),
+      기록에 없는 종목은 퀀트 없음(중립). qhist 가 비었으면 원래 값
+    오늘(last) 행은 바꾸지 않음. 미래 데이터: past_prob·qhist 모두 그 날짜 이전 정보로 만든 값"""
+    past = [d for d in sorted(feats) if d < last]
+    pp = past_prob or {}
+    use_prob = sum(1 for d in past if sum((d, s) in pp for s in feats[d]) >= 5) >= ADAPT_MIN_DATES
+    qd = sorted(qhist or {})
+    out = {}
+    for d in past:
+        h = None
+        if qd:
+            i = np.searchsorted(qd, d, side="right") - 1
+            if i >= 0 and (date.fromisoformat(d) - date.fromisoformat(qd[i])).days <= QHIST_GAP:
+                h = qd[i]
+        rows = {}
+        for sym, r in feats[d].items():
+            r2 = dict(r)
+            if use_prob:
+                if (d, sym) not in pp:
+                    continue
+                r2["prob"] = int(pp[(d, sym)])
+            if qd:
+                q = qhist[h].get(sym) if h else None
+                r2["quant"], r2["grade"] = q, (quant.grade(q) if q is not None else None)
+            rows[sym] = r2
+        out[d] = rows
+    if last in feats:
+        out[last] = feats[last]
+    info = {"prob": "AI 확률(백테스트)" if use_prob else "규칙 점수 확률", "quant": "전 종목 퀀트" if qd else "후보 종목 가격 요인"}
+    return out, info
+
+
 def rescore(rows: dict, weights: dict):
     for r in rows.values():
         r["score"] = ai_score(r["prob"], r["quant"], r["accum"], r["accum_ok"], weights)
@@ -264,7 +387,9 @@ def weights_text(aw: dict | None) -> str:
         return "고정 비중 (학습할 과거 결과 부족)"
     w = aw["weights"]
     base = f"확률 {w['prob'] * 100:.0f}% · 퀀트 {w['quant'] * 100:.0f}% · 매집 {w['accum'] * 100:.0f}%"
-    return ("고정 비중 (최근 세 신호 모두 결과와 반대·무관)" if aw["fallback"] else f"학습형 비중 {base}") + f" (최근 {aw['dates']}일 기준)"
+    basis = aw.get("basis")
+    return (("고정 비중 (최근 세 신호 모두 결과와 반대·무관)" if aw["fallback"] else f"학습형 비중 {base}") + f" (최근 {aw['dates']}일 기준"
+            + (f" · 과거 채점: {basis['prob']}·{basis['quant']}" if basis else "") + ")")
 
 
 def _prob_series(candles: list, from_date: str, to_date: str = "9999") -> dict:
@@ -340,6 +465,8 @@ def build_features(stocks: dict, market: str, from_date: str, prob_override: dic
         qf = quant.factor_frame(cs)
         qframes[sym] = (qf, [c["date"][:10] for c in cs])
     qp = _quant_panel(qframes, market, from_date)
+    lp = longpick.panel(stocks, market, from_date, to_date)   # 장기 순위 (주어진 종목끼리, 그날까지) — 실시간 국내는 아래에서 전 종목 순위로 덮어씀
+    nolong = {"lrank": None, "lscore": None}
     out: dict = {}
     for sym, s in stocks.items():
         for c in s["candles"]:
@@ -353,6 +480,7 @@ def build_features(stocks: dict, market: str, from_date: str, prob_override: dic
                 "prob": probs[sym][d], "quant": q[0] if q else None, "grade": q[1] if q else None,
                 "accum": acc, "accum_ok": ok,
                 "ma50": None if pd.isna(ma50[sym].get(d, np.nan)) else float(ma50[sym][d]),
+                **(lp.get((d, sym)) or nolong),
             }
     last = max(out) if out else None
     if last:
@@ -364,6 +492,8 @@ def build_features(stocks: dict, market: str, from_date: str, prob_override: dic
                 row["quant"], row["grade"] = o["quant"], o.get("grade") or quant.grade(o["quant"])
             if o.get("accum") is not None:
                 row["accum"], row["accum_ok"] = o["accum"], bool(o.get("accum_ok"))
+            if "long" in o:   # 국내 전 종목 장기 순위 (없으면 순위 없음 — 후보끼리 순위와 섞지 않음)
+                row.update(o["long"] or nolong)
     for rows in out.values():
         for row in rows.values():
             row["score"] = ai_score(row["prob"], row["quant"], row["accum"], row["accum_ok"])
@@ -443,7 +573,14 @@ def _fmt_reason(row: dict, regime, ev: list) -> str:
 
 def decide(state: dict, rows: dict, regime, events_next: list, params: dict, market: str) -> tuple:
     """장 마감 후 판단 → (주문 목록, 메모). 주문은 다음 거래일 시가(실시간은 다음 개장 직후 현재가)에 체결.
-    rows: {종목: 그날 행}. state 의 positions 에 hold_days 가 있어야 함."""
+    rows: {종목: 그날 행}. state 의 positions 에 hold_days 가 있어야 함.
+    운용 방식(params.strategy — effective_params): 'etf' = 지수 ETF 만 계속 보유(다른 종목은 정리) ·
+    'half' = 지수 ETF 를 자산의 50% 로 유지 + 나머지 50% 를 AI 10종목 20일 교체 · 'ai' = 예전 방식 ·
+    'long'/'half_long' = 장기 순위(행의 lrank — longpick) 상위 종목 보유, KEEP 위 밖이면 교체 (+ 반반이면 ETF 50%)"""
+    params = effective_params(params, market)
+    strat, core = params["strategy"], params["core_symbol"]
+    hold_long = bool(params.get("hold_long"))
+    prob_on = bool(params.get("prob_filter", True))
     orders, notes = [], []
     prices = {s: r["close"] for s, r in rows.items()}
     equity = equity_of(state, prices)
@@ -452,7 +589,24 @@ def decide(state: dict, rows: dict, regime, events_next: list, params: dict, mar
     adds = []
     for sym, p in state["positions"].items():
         r = rows.get(sym)
+        if core and sym == core:
+            p["core"] = True       # 지수 ETF — 점수·보유일·손절로 안 팖
+            continue
         if r is None:
+            continue
+        if strat == "etf":
+            orders.append({"side": "sell", "symbol": sym, "name": p["name"], "qty": p["qty"],
+                           "reason": f"운용 방식 '{STRATEGIES['etf']}' — 지수 ETF 말고 다른 종목은 정리"})
+            selling.add(sym)
+            continue
+        if hold_long:   # 장기 AI: 순위가 KEEP 위 밖으로 밀렸을 때만 판다 (점수·확률·보유일·손절 안 봄)
+            lr = r.get("lrank")
+            if lr is None:
+                notes.append(f"{p['name']} 장기 순위 없음(일봉 1년 미만·거래대금 부족) — 그대로 보유")
+            elif lr > params["keep_rank"]:
+                orders.append({"side": "sell", "symbol": sym, "name": p["name"], "qty": p["qty"],
+                               "reason": f"장기 순위 {lr}위 — 상위 {params['keep_rank']}위 밖으로 밀려 교체"})
+                selling.add(sym)
             continue
         strong = ai_strong(r, params)
         if ai_exit:
@@ -464,7 +618,7 @@ def decide(state: dict, rows: dict, regime, events_next: list, params: dict, mar
         why = None
         if r["score"] < params["sell_score"]:
             why = f"AI 점수 {r['score']} (매도 기준 {params['sell_score']} 미만)"
-        elif r["prob"] <= SELL_PROB:
+        elif prob_on and r["prob"] <= SELL_PROB:
             why = f"상승확률 {r['prob']}% (40% 이하 — 하락 예상)"
         elif ai_exit and ret >= LOCK_PROFIT and r["prob"] <= LOCK_PROB:
             why = f"이익 {ret:+.1f}% 중인데 상승확률 {r['prob']}% — 떨어질 것 같아 이익 지키기 (AI 매도 판단)"
@@ -486,14 +640,43 @@ def decide(state: dict, rows: dict, regime, events_next: list, params: dict, mar
             orders.append({"side": "sell", "symbol": sym, "name": p["name"], "qty": p["qty"], "reason": why})
             selling.add(sym)
 
-    exposure = REGIME_EXPOSURE.get(regime, 0.6)
-    kept_value = sum(p["qty"] * prices.get(s, p["last"]) for s, p in state["positions"].items() if s not in selling)
-    sell_value = sum(p["qty"] * prices.get(s, p["last"]) for s, p in state["positions"].items() if s in selling)
+    exposure = 1.0 if hold_long else REGIME_EXPOSURE.get(regime, 0.6)   # 장기 AI 는 시장 상태로 비중을 줄이지 않음 (검증 그대로)
     c = COSTS[market]
+    val = lambda s, p: p["qty"] * prices.get(s, p["last"])   # noqa: E731
+    core_val = sum(val(s, p) for s, p in state["positions"].items() if s == core)
+    kept_value = sum(val(s, p) for s, p in state["positions"].items() if s not in selling and s != core)
+    sell_value = sum(val(s, p) for s, p in state["positions"].items() if s in selling)
     cash_est = state["cash"] + sell_value * (1 - c["fee"] - c["tax"] - c["slip"])
-    room = min(cash_est, equity * exposure - kept_value)
-    slots = params["max_positions"] - (len(state["positions"]) - len(selling))
-    per = equity / params["max_positions"] * (EVENT_SIZE if events_next else 1.0)
+    if core:
+        # 지수 ETF: 목표 비중(ETF 100% / 반반 50%)까지 현금으로 채움. 반반은 목표보다 CORE_BAND 넘게 모자랄 때만 (잦은 매매 방지)
+        share = CORE_SHARE[strat]
+        need = equity * share - core_val
+        r = rows.get(core)
+        due = strat == "etf" or core_val < equity * (share - CORE_BAND)
+        if r is None:
+            notes.append(f"지수 ETF({CORE_ETF[market][1]}) 시세를 못 받아 이번엔 못 삼")
+        elif due and need > 0:
+            budget = min(need, cash_est)
+            if budget >= r["close"] * (1 + c["fee"] + c["slip"]) * 1.02:
+                orders.append({"side": "buy", "symbol": core, "name": r.get("name") or CORE_ETF[market][1], "budget": round(budget, 2),
+                               "core": True, "score": r.get("score"), "ref": r["close"],
+                               "reason": f"운용 방식 '{STRATEGIES[strat]}' — 지수 ETF 목표 비중 {int(share * 100)}% "
+                                         f"(지금 {core_val / equity * 100 if equity else 0:.0f}%) · 손절·목표가 없이 계속 보유"})
+                cash_est -= budget
+        if strat == "etf":
+            notes.append(f"운용 방식 '{STRATEGIES['etf']}' — {CORE_ETF[market][1]} 만 계속 보유 (AI 종목 매수 없음)")
+            return orders, notes
+        notes.append(f"운용 방식 '{STRATEGIES[strat]}' — ETF {core_val / equity * 100 if equity else 0:.0f}% · " +
+                     (f"장기 AI 상위 {params['max_positions']}종목 · {params['keep_rank']}위 밖이면 교체 · 손절 없음" if hold_long else
+                      f"AI 쪽 상위 {params['max_positions']}종목 {params['max_hold']}거래일 교체 · 손절 {params['stop_pct']:g}%"))
+    ai_equity = equity * (1 - CORE_SHARE.get(strat, 0.0)) if core else equity
+    room = min(cash_est, ai_equity * exposure - kept_value)
+    slots = params["max_positions"] - (len([s for s in state["positions"] if s != core]) - len(selling))
+    per = ai_equity / params["max_positions"] * (EVENT_SIZE if events_next and not hold_long else 1.0)
+    if hold_long:
+        return orders + _long_buys(state, rows, core, selling, slots, per, room, market), notes + (
+            [] if core else [f"운용 방식 '{STRATEGIES[strat]}' — 장기 순위 상위 {params['max_positions']}종목 · "
+                             f"{params['keep_rank']}위 밖이면 교체 · 손절·목표가 없음"])
     if exposure < 1:
         notes.append(f"시장 {regime} → 주식 비중 최대 {int(exposure * 100)}%")
     if events_next:
@@ -508,7 +691,8 @@ def decide(state: dict, rows: dict, regime, events_next: list, params: dict, mar
                        "score": r["score"], "ref": r["close"]})
         room -= budget
     cands = sorted(((s, r) for s, r in rows.items()
-                    if s not in state["positions"] and r["score"] >= params["buy_score"] and r["prob"] >= MIN_PROB),
+                    if s not in state["positions"] and s != core and r["score"] >= params["buy_score"]
+                    and (not prob_on or r["prob"] >= MIN_PROB)),
                    key=lambda kv: (-kv[1]["score"], -kv[1]["prob"], kv[0]))
     if params.get("trend_filter"):
         below = [r["name"] for s, r in cands if r.get("ma50") is not None and r["close"] < r["ma50"]]
@@ -529,8 +713,30 @@ def decide(state: dict, rows: dict, regime, events_next: list, params: dict, mar
         room -= budget
         slots -= 1
     if not cands:
-        notes.append(f"매수 조건(AI 점수 {params['buy_score']}↑·상승확률 {MIN_PROB}%↑)에 맞는 종목 없음")
+        notes.append(f"매수 조건(AI 점수 {params['buy_score']}↑" + (f"·상승확률 {MIN_PROB}%↑" if prob_on else "") + ")에 맞는 종목 없음")
     return orders, notes
+
+
+def _long_buys(state: dict, rows: dict, core, selling: set, slots: int, per: float, room: float, market: str) -> list:
+    """장기 AI 매수: 안 가진 종목 중 장기 순위 높은 순으로 빈자리만큼 같은 금액씩"""
+    c = COSTS[market]
+    out = []
+    cands = sorted(((s, r) for s, r in rows.items()
+                    if s not in state["positions"] and s != core and s not in selling and r.get("lrank") is not None),
+                   key=lambda kv: (kv[1]["lrank"], kv[0]))
+    for sym, r in cands:
+        if slots <= 0:
+            break
+        budget = min(per, room)
+        if budget < r["close"] * (1 + c["fee"] + c["slip"]) * 1.02:
+            if room < per:
+                break
+            continue
+        out.append({"side": "buy", "symbol": sym, "name": r["name"], "budget": round(budget, 2),
+                    "reason": longpick.reason(r), "score": r.get("score"), "ref": r["close"]})
+        room -= budget
+        slots -= 1
+    return out
 
 
 def _trade(day, sym, name, side, qty, price, fee, tax, reason, pnl=None, pnl_pct=None) -> dict:
@@ -598,10 +804,13 @@ def guarded_entry(ref: float | None, o: float, l: float) -> tuple:
     return o, None
 
 
-def intraday_exit(p: dict, o: float, h: float, l: float, params: dict | None = None) -> tuple | None:
+def intraday_exit(p: dict, o: float, h: float, l: float, params: dict | None = None, sym: str | None = None) -> tuple | None:
     """그날 시가·고가·저가로 손절/목표 도달 확인 → (체결가, 사유). 둘 다 닿았으면 손절 먼저 (보수적으로).
-    AI 매도 판단(params.ai_exit)이면 강제 손절 먼저 · 손절 보류/익절 보류는 (None, 메모) — 바뀐 손절·목표는 다음 날부터 (장중 순서를 모름)"""
+    AI 매도 판단(params.ai_exit)이면 강제 손절 먼저 · 손절 보류/익절 보류는 (None, 메모) — 바뀐 손절·목표는 다음 날부터 (장중 순서를 모름)
+    운용 방식의 지수 ETF(params.core_symbol)는 None — 계속 보유"""
     params = params or {}
+    if (sym is not None and sym == params.get("core_symbol")) or params.get("hold_long"):
+        return None
     if params.get("ai_exit"):
         hs = hard_stop(p, params)
         if o <= hs:
@@ -653,6 +862,7 @@ def simulate(stocks: dict, index_candles: list, macro: list, market: str, capita
              params: dict, progress=None, feats: dict | None = None) -> dict:
     """과거 시뮬레이션. stocks 일봉은 start 전 WARMUP 개 이상 있어야 점수가 나옴.
     progress(단계, 완료, 전체) — 진행 표시용 (선택, 예외를 올리면 중단). feats: prepare() 결과 (없으면 계산)"""
+    params = effective_params(params, market)   # 운용 방식(ETF·반반) 규칙 — 손절·추격 손절·목표가도 같은 규칙으로
     if feats is None:
         feats = prepare(stocks, market, start, end, progress)
     feats = {d: {s: dict(r) for s, r in rows.items()} for d, rows in feats.items()}   # 점수를 바꿔 쓰므로 복사
@@ -707,7 +917,7 @@ def simulate(stocks: dict, index_candles: list, macro: list, market: str, capita
                 bar = bars.get(sym, {}).get(d)
                 if bar is None:
                     continue
-                hit = intraday_exit(state["positions"][sym], float(bar["open"]), float(bar["high"]), float(bar["low"]), params)
+                hit = intraday_exit(state["positions"][sym], float(bar["open"]), float(bar["high"]), float(bar["low"]), params, sym)
                 if hit and hit[0] is None:
                     acts.append(f"{state['positions'][sym]['name']} {hit[1]}")
                     ai_n[0 if hit[1].startswith("손절") else 1] += 1
@@ -746,7 +956,7 @@ def simulate(stocks: dict, index_candles: list, macro: list, market: str, capita
         if progress and k % 10 == 0:
             progress("매매 시뮬레이션 중", k + 1, len(days))
     return {"summary": summarize(curve, trades, capital, exposure_sum / len(days)), "equity": curve, "trades": trades,
-            "log": log, "positions": positions_view(state, market), "days": len(days), "weights": weight_log,
+            "log": log, "positions": positions_view(state, market, params), "days": len(days), "weights": weight_log,
             "guard": {"skipped": guard_n[0], "waited": guard_n[1]} if params.get("entry_guard") else None,
             "ai_exit": ({"stop_held": ai_n[0], "rides": ai_n[1],
                          "adds": len([t for t in trades if t["side"] == "buy" and t["reason"].startswith("물타기")])}
@@ -760,14 +970,19 @@ def _act_text(t: dict, market: str) -> str:
     return f"매도 {t['name']} {t['qty']}주 @ {money(t['price'])} ({t['pnl_pct']:+.1f}%) — {t['reason']}"
 
 
-def positions_view(state: dict, market: str) -> list:
+def no_exit(sym: str, params: dict | None) -> bool:
+    """손절·목표가로 팔지 않는 보유 = 운용 방식의 지수 ETF · 장기 AI 종목 (화면에 '손절·목표 없음' 으로)"""
+    return bool(params) and (sym == params.get("core_symbol") or bool(params.get("hold_long")))
+
+
+def positions_view(state: dict, market: str, params: dict | None = None) -> list:
     out = []
     for sym, p in state["positions"].items():
         out.append({"symbol": sym, "name": p["name"], "qty": p["qty"], "avg_price": round(p["avg"], 4),
                     "last": round(p["last"], 4), "ret_pct": round((p["last"] / p["avg"] - 1) * 100, 2),
                     "value": round(p["qty"] * p["last"], 2), "entry_date": p["entry_date"], "hold_days": p.get("hold_days", 0),
                     "stop": round(p["stop"], 4), "target": round(p["target"], 4), "reason": p.get("reason"),
-                    "ai_hold": p.get("ai_hold"), "added": int(p.get("added") or 0)})
+                    "ai_hold": p.get("ai_hold"), "added": int(p.get("added") or 0), "no_exit": no_exit(sym, params)})
     return sorted(out, key=lambda x: -x["value"])
 
 

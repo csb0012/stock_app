@@ -87,6 +87,23 @@ def series(symbol: str) -> dict:
     return _mem.get(symbol, {})
 
 
+def model_series(symbol: str) -> dict:
+    """학습 모델용 수급 {날짜: {"frgn_qty", "orgn_qty"}} — KIS 로 쌓은 값 우선, 없는 날은 네이버 과거 기록(flow_history, 약 2년).
+    KIS 는 최근 30일만 줘서 KIS 만으로는 학습·검증 날짜가 모자랐음 (2026-12-01 — 수급 변형 검증 0건)"""
+    from app.services import flow_history
+    out = {d: {"frgn_qty": f, "orgn_qty": o} for d, (f, o) in flow_history.series(symbol).items()}
+    for d, v in _mem.get(symbol, {}).items():
+        if v.get("frgn_qty") is not None and v.get("orgn_qty") is not None:
+            out[d] = {"frgn_qty": v["frgn_qty"], "orgn_qty": v["orgn_qty"]}
+    return out
+
+
+def model_version(symbol: str) -> tuple:
+    """model_series 가 바뀌었는지 가볍게 (분석 결과 메모 키) — KIS 날짜 수 + 네이버 과거 날짜 수"""
+    from app.services import flow_history
+    return len(_mem.get(symbol, {})), len((flow_history._load().get(symbol) or {}).get("d", []))
+
+
 async def collect_one(symbol: str) -> bool:
     """종목 1개만 바로 받기 (화면에서 고른 종목이 아직 수집 대상이 아닐 때). 전 종목 수집 중이어도 됨. KIS 실패는 그대로 올림"""
     from app.services.kis_api import kis_client

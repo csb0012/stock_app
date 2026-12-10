@@ -13,6 +13,7 @@ import NewsLink, { NewsSource } from "../components/common/NewsLink";
 import { TrendingUp, Zap, AlertTriangle, RefreshCw, Newspaper, Star, Check } from "lucide-react";
 import { sessionLabel, fmtPrice, fmtShares } from "../components/common/format";
 import { LongTermDetail, BenchmarkCard, yrs } from "../components/common/LongTermPanel";
+import SurgeRadar from "../components/common/SurgeRadar";
 
 function Delta({ now, prev }: { now: number; prev?: number | null }) {
   if (prev === undefined || prev === null || prev === now) return null;
@@ -103,10 +104,20 @@ function StockCard({ item, type, inWatchlist, downView = false, horizon, horizon
       {/* 장기투자: 내일 확률 대신 과거 월봉 보유 기간 분석 */}
       {isLong && (
         <>
+          {item.long_rank && (
+            <div data-testid="long-rank" style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, flexWrap: "wrap" }}>
+              <span className="badge" style={{ background: "color-mix(in srgb, var(--accent) 12%, transparent)", color: "var(--accent)", fontWeight: 700 }}>
+                장기 순위 {item.long_rank.lrank}위 / {item.long_rank.ln.toLocaleString()}
+              </span>
+              <span style={{ color: "var(--text-muted)" }}>
+                1년 모멘텀 {item.long_rank.lmom > 0 ? "+" : ""}{item.long_rank.lmom}% · 변동성 연 {item.long_rank.lvol}% · 52주 고점 대비 {item.long_rank.lhigh}%
+              </span>
+            </div>
+          )}
           {horizon?.score != null && (
             <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}
               title={Object.entries(horizon.score_parts || {}).map(([k, v]) => `${k} ${v}`).join(" · ")}>
-              <span style={{ fontWeight: 700, fontSize: 13 }}>장기 점수 {horizon.score}/100</span>
+              <span style={{ fontWeight: 700, fontSize: 13 }}>과거 보유 통계 {horizon.score}/100</span>
               <span style={{ color: "var(--text-muted)" }}>
                 {Object.entries(horizon.score_parts || {}).map(([k, v]) => `${k} ${v}`).join(" · ")}
               </span>
@@ -213,7 +224,7 @@ const GROUPS: { key: Group; label: string; match: (x: any) => boolean }[] = [
 const REFRESH_SEC = 15;
 
 export default function Recommendations() {
-  const [tab, setTab] = useState<"long" | "short">("short");  // 단기/스윙이 기본
+  const [tab, setTab] = useState<"long" | "short">("long");  // 장기가 기본 (2026-12-02 — 과거 검증을 통과한 쪽)
   const [group, setGroup] = useState<Group>("KR");
   const [sort, setSort] = useState<Sort>("default");
 
@@ -230,7 +241,7 @@ export default function Recommendations() {
   const shortQuery = useQuery({
     queryKey: ["shortterm"],
     queryFn: () => stockApi.shortterm().then((r) => r.data),
-    enabled: tab === "short",
+    enabled: false,   // 단기 탭은 급등주 레이더로 바뀜 (2026-12-04) — 다음 날 확률 목록은 안 받음
     // 서버가 이전 결과를 먼저 주고 뒤에서 재계산 중이면 3초 뒤 다시
     refetchInterval: (q) => (q.state.data?.refreshing ? 3000 : REFRESH_SEC * 1000),
     refetchIntervalInBackground: false,
@@ -257,6 +268,7 @@ export default function Recommendations() {
   // 15~85% 로 잘리기 전 값으로 정렬 (같은 85% 끼리도 순서가 정해지도록)
   const prob = (x: any) => x.prediction?.probability_exact ?? x.prediction?.probability ?? 0;
   const num = (v: any) => (typeof v === "number" ? v : -Infinity);
+  const lrank = (x: any) => x.long_rank?.lrank ?? Infinity;   // 국내 장기 순위 (작을수록 위) — 없으면 맨 뒤
   const items = all
     .filter(g.match)
     .sort((a, b) =>
@@ -264,6 +276,7 @@ export default function Recommendations() {
         ? sort === "win5" ? num(h5(b)?.win) - num(h5(a)?.win)
           : sort === "p50_5" ? num(h5(b)?.p50) - num(h5(a)?.p50)
           : sort === "mdd" ? num(hz(b)?.max_drawdown) - num(hz(a)?.max_drawdown)
+          : group === "KR" ? (lrank(a) - lrank(b)) || (num(hz(b)?.score) - num(hz(a)?.score))
           : num(hz(b)?.score) - num(hz(a)?.score)
       : sort === "prob_desc" ? prob(b) - prob(a)
       : sort === "down_desc" ? prob(a) - prob(b)
@@ -287,7 +300,10 @@ export default function Recommendations() {
           <AlertTriangle size={15} style={{ color: "var(--yellow)", flexShrink: 0, marginTop: 1 }} />
           <p style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.6 }}>
             {horizonQuery.data?.disclaimer || "과거 월봉으로 '그때 사서 N년 보유했다면'을 모든 달에 대해 계산한 통계입니다. 미래를 보장하지 않습니다."}
-            {" "}예상 가격 = 지금 가격 × (1 + 과거 수익률). 장기 점수 = 5년 이익 확률 40 + 지수 대비 30 + 최대 낙폭 20 + 데이터 길이 10.
+            {" "}예상 가격 = 지금 가격 × (1 + 과거 수익률). 과거 보유 통계 점수 = 5년 이익 확률 40 + 지수 대비 30 + 최대 낙폭 20 + 데이터 길이 10
+            (지난 성적 요약일 뿐 — 20년 검증에서 앞으로 오를 종목을 고르는 힘은 없었음).
+            {" "}<strong>국내 장기 순위</strong> = 1년 모멘텀·안정성·52주 고점 근접 (국내 전 종목 중 순위, 장기 AI 와 같음 — 20년 검증 통과, 상위 10종목을 이 목록에 더함).
+            미국은 검증을 통과한 순위가 없어 과거 통계 순서로만 보여줍니다.
           </p>
         </div>
       ) : (
@@ -301,18 +317,35 @@ export default function Recommendations() {
       </div>
       )}
 
-      {/* 단기/장기 탭 (단기/스윙 먼저) */}
-      <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
-        <button className={`btn ${tab === "short" ? "btn-primary" : "btn-ghost"}`} onClick={() => { setTab("short"); setSort("default"); }}>
-          <Zap size={14} />
-          단기/스윙 추천
-        </button>
+      {/* 장기/단기 탭 — 장기(검증 통과) 먼저 */}
+      <div style={{ display: "flex", gap: 8, marginBottom: 6, flexWrap: "wrap" }}>
         <button className={`btn ${tab === "long" ? "btn-primary" : "btn-ghost"}`} onClick={() => { setTab("long"); setSort("default"); }}>
           <TrendingUp size={14} />
-          장기투자 추천
+          장기투자 추천 <span style={{ fontSize: 10, opacity: 0.8 }}>✓검증</span>
+        </button>
+        <button className={`btn ${tab === "short" ? "btn-primary" : "btn-ghost"}`} onClick={() => { setTab("short"); setSort("default"); }}>
+          <Zap size={14} />
+          급등주 레이더 <span style={{ fontSize: 10, opacity: 0.8 }}>참고용</span>
         </button>
       </div>
+      <p data-testid="recs-basis" style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 12 }}>
+        {tab === "long"
+          ? "기준: 국내 = 장기 순위(1년 모멘텀·안정성·52주 고점 근접) — 20년 검증 통과, AI 모의투자·KIS 국내 '반반(장기)' 와 같은 기준. 미국은 검증을 통과한 순위가 없어 과거 보유 통계만."
+          : "오늘 강한 종목·주도 테마·신고가 돌파를 보여주고, 신호마다 과거 성과를 같이 표시 — 국장·미장 검증에서 따라 사서 시장을 꾸준히 이긴 급등 신호는 없었음 (AI 매매에는 안 씀)."}
+      </p>
 
+      {tab === "short" ? (
+        <>
+          <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
+            {(["KR", "US"] as const).map((m) => (
+              <button key={m} className={`btn ${(group === "US" ? "US" : "KR") === m ? "btn-primary" : "btn-ghost"}`} style={{ minWidth: 80 }} onClick={() => setGroup(m)}>
+                {m === "KR" ? "🇰🇷 국내" : "🇺🇸 미국"}
+              </button>
+            ))}
+          </div>
+          <SurgeRadar market={group === "US" ? "US" : "KR"} />
+        </>
+      ) : (<>
       {/* 분류 + 정렬 */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -324,7 +357,7 @@ export default function Recommendations() {
         </div>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           {((tab === "long" ? [
-            ["default", "장기 점수순"],
+            ["default", group === "KR" ? "장기 순위순" : "과거 통계 점수순"],
             ["win5", "5년 이익 확률순"],
             ["p50_5", "5년 보통 수익률순"],
             ["mdd", "낙폭 작은 순"],
@@ -407,6 +440,7 @@ export default function Recommendations() {
             horizon={tab === "long" ? hz(item) : undefined} horizonLoading={horizonQuery.isLoading} />
         ))}
       </div>
+      </>)}
     </div>
   );
 }

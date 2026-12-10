@@ -2,8 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { marketApi, errMsg } from "../api/client";
 import ChangeTag from "../components/common/ChangeTag";
 import FetchStatus from "../components/common/FetchStatus";
-import DaytimePrice from "../components/common/DaytimePrice";
 import MarketRegimePanel from "../components/common/MarketRegime";
+import SwingPanel from "../components/common/SwingPanel";
 import { RefreshCw, AlertCircle } from "lucide-react";
 
 const INDEX_LABELS: Record<string, { label: string; unit: string }> = {
@@ -73,8 +73,43 @@ function IndexCard({ id, data }: { id: string; data: any }) {
 }
 
 /** 미국 종목 한 줄: 정규장 종가(기준일) + 시간외(애프터·프리마켓) */
-function UsRow({ item }: { item: any }) {
+/** Yahoo 시간외 시각("11/20 19:55 ET")이 정규장 종가(as_of 날짜 16:00 ET)보다 뒤인지 */
+export function extAfterClose(ext: any, asOf?: string): boolean {
+  const m = /^(\d{1,2})\/(\d{1,2}) (\d{1,2}):(\d{2})/.exec(ext?.time || "");
+  if (!m || !asOf) return false;
+  const [em, ed, eh] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const [am, ad] = [Number(asOf.slice(5, 7)), Number(asOf.slice(8, 10))];
+  if (em === 1 && am === 12) return true;            // 해 넘김
+  if (em !== am || ed !== ad) return em * 100 + ed > am * 100 + ad;
+  return eh >= 16;                                   // 같은 날: 애프터마켓만 종가 뒤
+}
+
+/** 미국 종목 한 줄의 '현재가' — 주간거래(지금 열림) > 종가 뒤 시간외 > 정규장 가격. 등락률은 마지막 정규장 종가 대비 */
+export function usNow(item: any): { price: number; rate: number; src: string } {
   const d = item.as_of ? `${Number(item.as_of.slice(5, 7))}/${Number(item.as_of.slice(8, 10))}` : "";
+  const vsClose = (p: number) => (item.price ? Math.round((p / item.price - 1) * 10000) / 100 : 0);
+  const dt = item.daytime;
+  if (dt && !dt.error && dt.price > 0) return { price: dt.price, rate: vsClose(dt.price), src: `${dt.label || "주간거래"} ${dt.time || ""}`.trim() };
+  if (item.ext?.price > 0 && extAfterClose(item.ext, item.as_of)) {
+    return { price: item.ext.price, rate: vsClose(item.ext.price), src: `${item.ext.label} ${item.ext.time.replace(" ET", "")} (미국시간)` };
+  }
+  return { price: item.price, rate: item.change_rate, src: `${d} ${item.stale ? "종가 ⚠" : "정규장"}` };
+}
+
+/** 달러 가격의 원화 환산 (Yahoo 원/달러 — 몇 분 늦을 수 있음) */
+export const krw = (usd: number, fx?: number) => (fx && fx > 0 ? `${Math.round(usd * fx).toLocaleString()}원` : null);
+
+function UsRow({ item, fx }: { item: any; fx?: number }) {
+  const d = item.as_of ? `${Number(item.as_of.slice(5, 7))}/${Number(item.as_of.slice(8, 10))}` : "";
+  const now = item.error ? null : usNow(item);
+  const tip = item.error ? "" : [
+    `${d} 정규장 종가 $${item.price.toFixed(2)} (${item.change_rate >= 0 ? "+" : ""}${item.change_rate.toFixed(2)}%)`,
+    item.daytime && !item.daytime.error ? `주간거래 $${item.daytime.price.toFixed(2)} (${item.daytime.time})` : null,
+    item.ext ? `${item.ext.label} $${item.ext.price.toFixed(2)} (${item.ext.time})` : null,
+    item.stale || null,
+    "현재가 = 이 중 가장 최근 가격, 등락률은 마지막 정규장 종가 대비",
+    fx ? `원화 = 현재가 × 원/달러 ${fx.toLocaleString(undefined, { maximumFractionDigits: 2 })} (Yahoo, 몇 분 늦을 수 있음)` : null,
+  ].filter(Boolean).join("\n");
   return (
     <div style={{
       display: "flex", alignItems: "center", justifyContent: "space-between",
@@ -85,28 +120,15 @@ function UsRow({ item }: { item: any }) {
         {/* 이름은 한 줄 (휴대폰에서 '브/로드컴'처럼 쪼개지던 것) */}
         <span style={{ color: "var(--text-muted)", fontSize: 12, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={item.name}>{item.name}</span>
       </div>
-      {item.error ? (
-        <span style={{ color: "var(--red)", fontSize: 12 }}>조회 실패 — {item.error.slice(0, 60)}</span>
+      {item.error || !now ? (
+        <span style={{ color: "var(--red)", fontSize: 12 }}>조회 실패 — {String(item.error).slice(0, 60)}</span>
       ) : (
-        <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", justifyContent: "flex-end" }}>
-          <DaytimePrice d={item.daytime} />
-          {item.ext && (
-            <span style={{ fontSize: 12, color: "var(--text-secondary)", display: "flex", alignItems: "center", gap: 6 }} title={`${item.ext.time} 기준`}>
-              {item.ext.label}
-              <strong style={{ fontVariantNumeric: "tabular-nums", color: "var(--text-primary)" }}>${item.ext.price.toFixed(2)}</strong>
-              <span style={{ color: item.ext.change_rate >= 0 ? "var(--green)" : "var(--red)" }}>
-                {item.ext.change_rate >= 0 ? "+" : ""}{item.ext.change_rate.toFixed(2)}%
-              </span>
-            </span>
-          )}
-          <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ fontSize: 11, color: item.stale ? "var(--yellow)" : "var(--text-muted)" }} title={item.stale || ""}>
-              {d} 종가{item.stale ? " ⚠" : ""}
-            </span>
-            <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>${item.price.toFixed(2)}</span>
-            <ChangeTag value={item.change_rate} />
-          </span>
-        </div>
+        <span data-testid="us-now" title={tip} style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+          <span data-testid="us-now-src" style={{ fontSize: 11, color: item.stale && now.price === item.price ? "var(--yellow)" : "var(--text-muted)" }}>{now.src}</span>
+          <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>${now.price.toFixed(2)}</span>
+          {krw(now.price, fx) && <span data-testid="us-krw" style={{ fontSize: 12, color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums" }}>≈ {krw(now.price, fx)}</span>}
+          <ChangeTag value={now.rate} />
+        </span>
       )}
     </div>
   );
@@ -172,6 +194,7 @@ export default function Dashboard() {
     return { id, data: src.data?.[id], loading: !src.data && src.isLoading, failed: !src.data && src.isError };
   });
   const vix = glQ.data?.vix;
+  const fx = glQ.data?.usdkrw && !glQ.data.usdkrw.error ? glQ.data.usdkrw.price : undefined;
   const latest = [krQ.data?.updated_at, glQ.data?.updated_at].filter(Boolean).sort().pop();
 
   return (
@@ -182,7 +205,7 @@ export default function Dashboard() {
           <h1 style={{ fontSize: 20, fontWeight: 700, marginBottom: 4 }}>오늘의 시장 브리핑</h1>
           <p style={{ color: "var(--text-muted)", fontSize: 13 }}>{dateStr} {timeStr} 기준</p>
           <p style={{ color: "var(--text-muted)", fontSize: 11, marginTop: 2 }}>
-            국내 지수: KIS 실시간 · 해외 지수·종목·환율: Yahoo Finance (정규장 종가 기준, 미국 종목은 시간외 가격 따로 표시, 장중 최대 15분 지연) · 한국 낮 시간엔 미국 주간거래 가격(KIS) 함께 표시
+            국내 지수: KIS 실시간 · 해외 지수·종목·환율: Yahoo Finance (장중 최대 15분 지연) · 미국 종목 현재가 = 주간거래(KIS)·시간외·정규장 중 가장 최근 가격, 등락률은 마지막 정규장 종가 대비 (마우스를 올리면 셋 다)
           </p>
         </div>
         <button className="btn btn-ghost" onClick={() => all.forEach((q) => q.refetch())} disabled={anyFetching}
@@ -194,6 +217,9 @@ export default function Dashboard() {
 
       {/* 시장 상태 (CAN SLIM 'M') */}
       <MarketRegimePanel />
+
+      {/* 장중 급변 (고점 대비 급락·저점 대비 급등 + 이유 후보) */}
+      <SwingPanel />
 
       {/* 주요 지수 */}
       <section style={{ marginBottom: 32 }}>
@@ -213,24 +239,24 @@ export default function Dashboard() {
         </div>
       </section>
 
-      {/* 빅테크 */}
-      <section style={{ marginBottom: 32 }}>
-        <SectionTitle title="빅테크 동향" q={bigQ} />
-        <SectionError q={bigQ} />
-        {bigQ.isLoading ? <Skeleton height={300} /> : bigQ.data && (
-          <div className="card" style={{ padding: "4px 16px" }}>
-            {(bigQ.data.items || []).map((item: any) => <UsRow key={item.symbol} item={item} />)}
-          </div>
-        )}
-      </section>
-
       {/* 미국 주요 ETF */}
       <section style={{ marginBottom: 32 }}>
         <SectionTitle title="미국 주요 ETF" q={etfQ} />
         <SectionError q={etfQ} />
         {etfQ.isLoading ? <Skeleton height={220} /> : etfQ.data && (
           <div className="card" style={{ padding: "4px 16px" }}>
-            {(etfQ.data.items || []).map((item: any) => <UsRow key={item.symbol} item={item} />)}
+            {(etfQ.data.items || []).map((item: any) => <UsRow key={item.symbol} item={item} fx={fx} />)}
+          </div>
+        )}
+      </section>
+
+      {/* 빅테크 */}
+      <section style={{ marginBottom: 32 }}>
+        <SectionTitle title="빅테크 동향" q={bigQ} />
+        <SectionError q={bigQ} />
+        {bigQ.isLoading ? <Skeleton height={300} /> : bigQ.data && (
+          <div className="card" style={{ padding: "4px 16px" }}>
+            {(bigQ.data.items || []).map((item: any) => <UsRow key={item.symbol} item={item} fx={fx} />)}
           </div>
         )}
       </section>

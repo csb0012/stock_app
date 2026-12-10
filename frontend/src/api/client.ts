@@ -129,6 +129,7 @@ export const marketApi = {
   calendar: () => api.get("/market/calendar"),
   status: () => api.get("/market/status"),
   regime: () => api.get("/market/regime", { timeout: 120_000 }),
+  swing: (market: "KR" | "US") => api.get("/market/swing", { params: { market }, timeout: 60_000 }),
 };
 
 // Stocks
@@ -138,6 +139,7 @@ export const stockApi = {
   kr: (symbol: string) => api.get(`/stocks/kr/${symbol}`),
   us: (symbol: string, exchange = "NAS") => api.get(`/stocks/us/${symbol}?exchange=${exchange}`),
   volumeSurge: () => api.get("/stocks/volume-surge"),
+  surge: (market: "KR" | "US") => api.get("/stocks/surge", { params: { market }, timeout: 180_000 }),
   longterm: () => api.get("/stocks/recommendations/longterm"),
   // 장기 보유 분석 (과거 월봉 통계 — 처음엔 수십 초 걸릴 수 있음)
   longtermHorizon: () => api.get("/stocks/recommendations/longterm/horizon", { timeout: 180_000 }),
@@ -215,7 +217,7 @@ export const portfolioApi = {
 // AI 모의투자 — 과거 시뮬레이션 / 실시간 모의투자 계좌
 export type PaperParams = Partial<{ max_positions: number; buy_score: number; sell_score: number; stop_pct: number;
   take_pct: number; max_hold: number; trailing: boolean; adaptive: boolean; trend_filter: boolean; entry_guard: boolean;
-  ai_exit: boolean; avg_down: boolean }>;
+  ai_exit: boolean; avg_down: boolean; strategy: "ai" | "etf" | "half" | "long" | "half_long" | null }>;
 export const paperApi = {
   config: () => api.get("/paper/config"),
   sims: () => api.get("/paper/simulations"),

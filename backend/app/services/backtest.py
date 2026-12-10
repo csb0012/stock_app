@@ -35,6 +35,12 @@ WINDOW = 130     # 예측에 쓰는 일봉 개수 (실시간 AI 추천과 같음
 KR_COUNT = 800   # 백테스트 1년 + 그 앞 학습용 약 2년 (KIS 100개씩 8~10회 호출)
 SAVE_CHUNK = 300  # 백테스트 기록을 이만큼씩 나눠 저장 (한 번에 저장하면 그동안 DB 가 잠김)
 US_PERIOD = "5y"  # yfinance 는 3y 가 없어 5y (학습은 대상일 전 2년만 씀 — ml_model.TRAIN_DAYS)
+# 미국 학습 모델용으로 더 넣는 대형주 (2026-12-01) — AI 추천 후보 35종목만으로는 표본이 작고 급등주 위주라 학습이 안 됨.
+# 112종목으로 넓혀 시장 상황 변형(USC)이 검증을 통과함. 일봉은 Yahoo 한 번에 받음 (KIS 호출 없음)
+US_TRAIN_EXTRA = (
+    "ORCL CRM ADBE CSCO INTC QCOM TXN IBM AMAT MU LRCX KLAC NOW INTU UBER SHOP PANW CRWD BAC WFC GS MS C SCHW AXP MA "
+    "PYPL BLK UNH PFE TMO ABT DHR BMY AMGN GILD ISRG CVS PEP MCD NKE SBUX LOW TGT DIS CMCSA T VZ CVX COP SLB CAT DE "
+    "BA GE HON UPS RTX LMT UNP NEE DUK SO LIN MMM F GM MRNA SNOW NET DDOG ZS MDB HOOD ARM ANET MRVL").split()
 
 _lock = asyncio.Lock()
 _status = {
@@ -69,6 +75,8 @@ async def _universe() -> list:
     for c in KR_LONGTERM + US_LONGTERM + US_SHORTTERM_EXTRA:
         m = stock_master.get(c["market"], c["symbol"]) or {}
         add(c["market"], c["symbol"], m.get("name") or c["name"])
+    for s in US_TRAIN_EXTRA:
+        add("US", s, (stock_master.get("US", s) or {}).get("name") or s)
     async with AsyncSessionLocal() as db:
         for model in (WatchlistItem, PortfolioItem):
             for r in (await db.execute(select(model))).scalars().all():
@@ -96,10 +104,11 @@ def _rule_preds(stock: dict, candles: list, cutoff: str, saved: dict | None = No
     return out
 
 
-def _model_stage(stocks: list, data: dict, idx: dict, cutoff: str) -> dict:
+def _model_stage(stocks: list, data: dict, idx: dict, cutoff: str, usctx: pd.DataFrame | None = None) -> dict:
     """CPU 작업 (스레드): 시장별로 특징값을 모아 walk-forward 로 학습·예측, 규칙과 적중률 비교 후 최종 모델 저장
+    usctx: 미국 시장 상황 (ml_model.us_context) — 없으면 USC 변형은 학습 데이터가 없어 저장 안 됨
 
-    반환: {(market, symbol, 대상일): {"KR_base"/"KR"/"US": 확률}} 와 시장별 성적
+    반환: {(market, symbol, 대상일): {"KR_base"/"KR"/"US"/"USC": 확률}} 와 시장별 성적
     """
     from app.services.prediction_log import index_key
     from app.services import flows as flow_store
@@ -111,8 +120,11 @@ def _model_stage(stocks: list, data: dict, idx: dict, cutoff: str) -> dict:
         own = idx.get(ml_model.IDX_TICKERS[index_key(st["market"], st["symbol"])])
         spx = idx.get(ml_model.IDX_TICKERS["US"]) if st["market"] == "KR" else None
         ndx = idx.get(ml_model.IDX_TICKERS["NDX"]) if st["market"] == "KR" else None
-        fl = flow_store.series(st["symbol"]) if st["market"] == "KR" else None
-        s = ml_model.samples(d["candles"], ml_model.feature_frame(d["candles"], own, spx, ndx, fl))
+        kr = st["market"] == "KR"
+        fl = flow_store.model_series(st["symbol"]) if kr else None          # KIS + 네이버 과거 수급
+        fd = ml_model.fund_frame(st["symbol"], d["candles"]) if kr else None   # 그날 알려진 실적
+        s = ml_model.samples(d["candles"], ml_model.feature_frame(d["candles"], own, spx, ndx, fl, fd,
+                                                                   None if kr else usctx))
         s = s[s["target_date"].map(lambda t: _closed(st["market"], t))]
         s["market"], s["symbol"] = st["market"], st["symbol"]
         # 같은 날짜의 규칙 점수 확률 (채택 비교용)
@@ -121,7 +133,7 @@ def _model_stage(stocks: list, data: dict, idx: dict, cutoff: str) -> dict:
 
     probs: dict = {}
     report: dict = {}
-    for market, variants in (("KR", ("KR_base", "KR", "KRF_base", "KRF")), ("US", ("US",))):
+    for market, variants in (("KR", ml_model.KR_VARIANTS), ("US", ml_model.US_VARIANTS)):
         if not frames[market]:
             continue
         df = pd.concat(frames[market], ignore_index=True)
@@ -256,11 +268,14 @@ async def _run(force: bool):
                 saved_rules.setdefault((m, s), {})[t] = rp
 
     _status["phase"] = "일봉 받는 중"
-    idx_hist = await batch_yf_history(list(ml_model.IDX_TICKERS.values()), US_PERIOD)
-    for t, cs in idx_hist.items():
-        if len(cs) < 100:
-            raise RuntimeError(f"지수 {t} 일봉 {len(cs)}개 — yfinance 조회 실패 (학습 모델에 필요)")
-    idx = {t: ml_model.index_returns(cs) for t, cs in idx_hist.items()}
+    idx_hist = await batch_yf_history(list(ml_model.IDX_TICKERS.values()) + list(ml_model.CTX_TICKERS.values()), US_PERIOD)
+    for t in ml_model.IDX_TICKERS.values():
+        if len(idx_hist.get(t) or []) < 100:
+            raise RuntimeError(f"지수 {t} 일봉 {len(idx_hist.get(t) or [])}개 — yfinance 조회 실패 (학습 모델에 필요)")
+    usctx = ml_model.us_context(idx_hist)
+    if usctx is None:   # 부가 변형 — 없으면 USC 만 빠지고 나머지는 그대로
+        _status["errors"].append("미국 시장 상황(VIX·금리·러셀) 일봉 조회 실패 — USC 모델 학습 건너뜀")
+    idx = {t: ml_model.index_returns(idx_hist[t]) for t in ml_model.IDX_TICKERS.values()}
     idx_change = index_change_fn(idx_hist)
     us_syms = [s["symbol"] for s in stocks if s["market"] == "US"]
     us_hist = await batch_yf_history(us_syms, US_PERIOD) if us_syms else {}
@@ -281,7 +296,7 @@ async def _run(force: bool):
 
     _status["phase"] = "학습 모델 walk-forward 검증 중"
     _status["current"] = "학습·검증"
-    stage = await asyncio.to_thread(_model_stage, stocks, data, idx, cutoff)
+    stage = await asyncio.to_thread(_model_stage, stocks, data, idx, cutoff, usctx)
     probs, report = stage["probs"], stage["report"]
     _status["model_report"] = report
 
@@ -306,17 +321,17 @@ async def _save(stocks: list, data: dict, probs: dict, report: dict, existing: s
                     continue
                 mp = probs.get(key, {})
                 rule_p = int(p["probability"])
-                # 화면에 보일 확률: 실시간과 같은 순서 — 국내는 장 시작 전 자동 갱신(간밤 미국장 반영) 모델 우선
-                order = ("KRF", "KR", "KRF_base", "KR_base") if st["market"] == "KR" else ("US",)
-                # 실시간과 같은 순서: 결합(검증 통과) → 학습 모델(엄격한 채택) → 규칙 점수
+                # 화면에 보일 확률: 실시간과 같은 규칙 — 검증 통과한 변형 중 판정 적중률이 가장 높은 것(이 날 예측이 있는 것만),
+                # 그 변형은 결합(검증 통과) → 학습 모델(엄격한 채택) 순. 없으면 규칙 점수
+                # (국내는 장 시작 전 자동 갱신 기준이라 간밤 미국장 변형도 후보)
+                order = ml_model.KR_VARIANTS if st["market"] == "KR" else ml_model.US_VARIANTS
+                v = ml_model.best({v: report[v] for v in order if v in report and (
+                    (combo_ok.get(v) and v + "_combo" in mp) or (adopted.get(v) and v in mp))})
                 main_v, shown_p = None, rule_p
-                for v in order:
-                    if combo_ok.get(v) and v + "_combo" in mp:
-                        main_v, shown_p = v + "_combo", round(mp[v + "_combo"] * 100)
-                        break
-                    if adopted.get(v) and v in mp:
-                        main_v, shown_p = v, round(mp[v] * 100)
-                        break
+                if v and combo_ok.get(v) and v + "_combo" in mp:
+                    main_v, shown_p = v + "_combo", round(mp[v + "_combo"] * 100)
+                elif v and v in mp:
+                    main_v, shown_p = v, round(mp[v] * 100)
                 use_model = main_v is not None
                 base_v = "KR_base" if st["market"] == "KR" else "US"
                 model_p = round(mp[base_v] * 100) if base_v in mp else None

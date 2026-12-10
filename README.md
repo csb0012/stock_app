@@ -35,7 +35,9 @@ PC마다 아래 방법 중 **하나만** 쓴다 (섞으면 포트 충돌·DB 갈
 - 휴대폰 분실: `python create_admin.py --reset-totp <아이디>` → 다시 로그인하면 등록 화면
 
 ## 문서
-- [CLAUDE.md](CLAUDE.md) — 구조·설계 원칙·**테스트 후 반영 규칙**
+- [CLAUDE.md](CLAUDE.md) — 설계 원칙·**테스트 후 반영 규칙** (짧게 유지 — 자세한 건 아래 docs)
+- [docs/architecture.md](docs/architecture.md) — 백엔드 모듈·데이터 흐름·프론트엔드 구조
+- [docs/env.md](docs/env.md) · [docs/auth.md](docs/auth.md) · [docs/ai-decision.md](docs/ai-decision.md) — 환경변수 · 인증·보안 결정 · AI 판단 한눈에
 - [PROGRESS.md](PROGRESS.md) — 작업 이력, 자주 쓰는 명령어·점검 URL, 알려진 이슈
 - [docs/status.md](docs/status.md) — 한 일 · 할 일 요약
 - [docs/kis-mock-trading.md](docs/kis-mock-trading.md) — KIS 모의투자 주문 · 휴대폰 알림

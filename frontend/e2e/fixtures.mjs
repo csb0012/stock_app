@@ -60,11 +60,33 @@ export const MARKET_STATUS = {
         daytime: { open: true, session_date: "2026-11-23", hours_kst: "10:00~18:00", end_kst: "18:00" } },
 };
 
+// 장중 급변 (services/swing.py 응답 형식)
+const sw = (symbol, name, kind, price, prev, high, low, extra = {}) => {
+  const p = (a, b) => Math.round((a / b - 1) * 10000) / 100;
+  return { symbol, name, kind, price, prev_close: prev, high, low, open: prev, change_rate: p(price, prev), high_rate: p(high, prev), low_rate: p(low, prev),
+    from_high: p(price, high), from_low: p(price, low), swing: kind === "급락" ? -p(price, high) : p(price, low), turn: null, reasons: [], news: [], ...extra };
+};
+export const SWING = {
+  market: "KR", as_of: "2026-12-04 13:36", checked: 163, rules: { swing: 4, index_swing: 1.5, turn: 2 }, updated_at: now, refreshing: false,
+  indices: [{ key: "KOSPI", name: "코스피", change_rate: -2.79, high_rate: 2.98, low_rate: -3.47, from_high: -5.61, from_low: 0.7 },
+            { key: "KOSDAQ", name: "코스닥", change_rate: -4.05, high_rate: 0.47, low_rate: -4.4, from_high: -4.5, from_low: 0.32 }],
+  drops: [
+    sw("000660", "SK하이닉스", "급락", 1293000, 1337000, 1431000, 1274000, { turn: "상승→하락 반전",
+      reasons: ["코스피도 고점 대비 -5.6% — 시장 전체가 같이 밀림", "'반도체' 테마 5종목이 같이 급락"],
+      news: [{ title: "'오픈AI' 매출 부진 소식에…잘 나가던 코스피, 하락 전환", url: "https://n.news.naver.com/mnews/article/001/1", press: "연합뉴스", date: "2026-12-04" }] }),
+    ...["삼성전자", "삼성전기", "삼성전자우", "한미반도체", "케이씨에스", "안랩"].map((n, i) => sw(`00${i}000`, n, "급락", 95, 100, 104, 94)),
+  ],
+  pops: [sw("356680", "엑스게이트", "급등", 12300, 10000, 13000, 11660, { news_error: "뉴스 조회 실패: 테스트" })],
+};
+
 export const BIGTECH = {
   items: [
     { symbol: "AVGO", name: "브로드컴", price: 304.41, change: -42.24, change_rate: -12.19, as_of: "2026-11-20", source: "Yahoo Finance", daytime: DAYTIME },
     { symbol: "AAPL", name: "애플", price: 230.1, change: 1.2, change_rate: 0.52, as_of: "2026-11-20", source: "Yahoo Finance",
       ext: { price: 231.0, label: "애프터마켓", time: "11/20 19:55 ET", change_rate: 0.39 } },
+    // 프리마켓(종가보다 앞 시각) → 현재가는 정규장 가격
+    { symbol: "MSFT", name: "마이크로소프트", price: 476.54, change: 1.1, change_rate: 0.23, as_of: "2026-11-20", source: "Yahoo Finance",
+      ext: { price: 470.0, label: "프리마켓", time: "11/20 08:00 ET", change_rate: -1.37 } },
   ], updated_at: now, refreshing: false,
 };
 
@@ -138,11 +160,18 @@ RECS.items[0].quant = QUANT_ROW;
 RECS.items[0].track = TRACK;
 
 const regimeVal = (s) => ["상승 추세", "상승 압박", "하락 추세"].map((st, i) => ({
-  state: st, n: 300 - i * 50, up_rate: [62.1, 55.0, 48.3][i], avg_ret: [1.8, 0.6, -0.9][i], base_up_rate: 57.2 }));
+  state: st, n: 300 - i * 50, up_rate: [62.1, 55.0, 48.3][i], avg_ret: [1.8, 0.6, -0.9][i], base_up_rate: 57.2,
+  n_1y: 200, up_rate_1y: [80.0, 78.5, 64.5][i], avg_ret_1y: [9.0, 8.8, 8.8][i], base_up_rate_1y: 75.6, base_avg_ret_1y: 7.9 }));
+const ETF_FX = { KOSPI: ["069500", "KODEX 200", "KRW", 89455], KOSDAQ: ["229200", "KODEX 코스닥150", "KRW", 12420],
+  SPX: ["360750", "TIGER 미국S&P500", "KRW", 25105], NASDAQ: ["133690", "TIGER 미국나스닥100", "KRW", 162340] };
+const etfFx = (key, action) => ({ symbol: ETF_FX[key][0], name: ETF_FX[key][1], currency: ETF_FX[key][2], action,
+  headline: action === "관망" ? "관망 — 지난 25년 지수 연 +0.2%로 오래 들고 있어도 거의 안 올랐음 · 다른 지수 ETF 우선" : `${action} — 사서 오래 보유`,
+  reasons: ["2000년 이후 이 상태일 때 사면 1년 뒤 오른 비율 78.5% (평소 75.6%)", "매도 추천 없음 — 테스트"],
+  buy_price: ETF_FX[key][3], price_date: "2026-11-20", buy_note: "전날 종가 근처에서 사기 — 테스트" });
 const reg = (key, name, market, state, extra = {}) => ({
   key, name, market, ticker: "^X", state, advice: `${state} 설명`, as_of: "2026-11-20", close: 2500, vs_ma50: -2.1, vs_ma200: state === "하락 추세" ? -4.2 : 3.3,
   ma200_up: state !== "하락 추세", dist_days: 3, since: "2026-11-02", days_in_state: 14, validation: regimeVal(), horizon_days: 20,
-  period: ["2022-09-01", "2026-11-20"], ...extra,
+  period: ["2000-01-03", "2026-11-20"], hold_cagr: 6.2, etf: etfFx(key, key === "KOSDAQ" ? "관망" : key === "NASDAQ" ? "분할 매수" : "매수"), ...extra,
 });
 export const REGIME = {
   items: {
@@ -185,4 +214,18 @@ export const QUANT = {
   error: null, status: { running: false, done: 0, total: 0, stale: false }, base_date: "2026-11-20",
   sources: { flow_history: { running: false, done: 0, total: 0, symbols: 1900, message: null },
              fundamentals: { running: false, done: 0, total: 0, kr_symbols: 2100, message: null } },
+};
+
+export const SURGE = {
+  market: "KR", date: "2026-12-03", universe: 785,
+  themes: [{ name: "보안주(정보)", ret20: 52.1, members: 12, leaders: [{ symbol: "456010", name: "아이씨티케이", price: 12000, ret1: 3.2, ret20: 120.5, vol_x: 2.1, high_gap: -1.0 }] }],
+  signals: [
+    { key: "near_high", label: "52주 고점 근접 + 20일 상승 상위", desc: "52주 최고가의 95% 위 + 20일 수익률 상위 20%", count: 16,
+      items: [{ symbol: "456010", name: "아이씨티케이", price: 12000, ret1: 3.2, ret20: 120.5, vol_x: 2.1, high_gap: -1.0 }],
+      stats: { mean20: 1.3, hit: 42, n: 31269, period: "2024~2026" } },
+    { key: "chase", label: "오늘 급등", desc: "당일 +15% 이상 (미국 +10%) — 다음 날 따라 사는 경우", count: 27,
+      items: [{ symbol: "115500", name: "케이씨에스", price: 9000, ret1: 29.9, ret20: 80.1, vol_x: 12.5, high_gap: 0 },
+        { symbol: "277810", name: "레인보우로보틱스", price: 255000, ret1: 22.8, ret20: 127.3, vol_x: 12.8, high_gap: 0 }],
+      stats: { mean20: -5.41, hit: 30, n: 10309, period: "2023~2026" } },
+  ],
 };

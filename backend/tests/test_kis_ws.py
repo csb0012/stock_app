@@ -174,7 +174,7 @@ def test_approval_key_saved_and_reused_after_restart(monkeypatch):
     monkeypatch.setattr(kis_api.kis_client, "_client", lambda: FakeHttp())
     monkeypatch.setattr(kis_ws, "_approval", {"key": None, "at": 0.0})
     assert run(kis_ws.approval_key()) == "key-1"
-    assert kis_ws.KEY_FILE.exists() and "key-1" in kis_ws.KEY_FILE.read_text()
+    assert kis_ws.KEY_FILE.exists() and "key-1" in kis_ws.KEY_FILE.read_text(encoding="utf-8")
     monkeypatch.setattr(kis_ws, "_approval", {"key": None, "at": 0.0})   # 서버 다시 켬 (메모리 비움)
     assert run(kis_ws.approval_key()) == "key-1" and len(calls) == 1      # 새로 안 받음
     hist = kis_api.issue_history()
@@ -199,7 +199,7 @@ def test_token_issue_recorded_without_secret(monkeypatch, tmp_path):
     assert run(c._get_token()) == "TOKEN-VALUE"                           # 캐시 — 한 번만 발급
     h = kis_api.issue_history()
     assert len(h) == 1 and h[0]["kind"] == "접근토큰" and h[0]["server"] == "모의투자" and "서버 시작" in h[0]["why"]
-    text = kis_api._ISSUE_LOG.read_text()
+    text = kis_api._ISSUE_LOG.read_text(encoding="utf-8")
     assert "TOKEN-VALUE" not in text and "secret456" not in text and "appkey123" not in text
     for i in range(kis_api.ISSUE_KEEP + 5):
         kis_api.record_issue("접근토큰", kis_api.KIS_REAL_BASE)

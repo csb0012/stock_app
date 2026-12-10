@@ -46,6 +46,8 @@ EXTRA_FACTORS = [
 ]
 EXTRA_KEYS = [k for k, _, _ in EXTRA_FACTORS]
 MIN_EXTRA_DATES = 40          # 일봉 밖 요인은 20거래일 뒤 결과가 나온 날이 이만큼(거래일) 쌓여야 비중을 줌 (5거래일마다 쓰면 8개)
+HIST_SAMPLES = 32            # 과거 점수 기록(history): 최근 표본 날짜 32개 (5거래일마다 → 약 160거래일)
+HIST_REWEIGHT = 4            # 과거 점수의 요인 비중은 표본 날짜 4개(약 20거래일)마다, 그날까지 결과가 난 날짜로만 다시 정함
 BUCKETS = [(80, 100), (60, 80), (40, 60), (20, 40), (0, 20)]
 GRADES = [(90, "A+"), (80, "A"), (65, "B+"), (50, "B"), (35, "C"), (20, "D"), (0, "F")]
 
@@ -159,6 +161,23 @@ def _bucket_table(df: pd.DataFrame, col: str) -> list:
     return rows
 
 
+def history(df: pd.DataFrame, lab: pd.DataFrame, keys: list, pos: dict, step: int = SAMPLE_STEP) -> dict:
+    """과거 날짜별 종합 백분위 {날짜: {종목: 1~99}} — AI 모의투자·KIS 판단의 학습형 비중(paper_engine.adaptive_weights)이
+    '오늘 쓰는 퀀트 점수와 같은 점수'로 과거를 채점하게 하려고 (2026-12-01 전엔 후보 종목끼리 가격 요인만으로 따로 계산했음).
+    각 날짜의 요인 비중은 그날까지 20거래일 결과가 난 날짜(pos + HORIZON ≤ 그날)로만 → 미래 데이터 없음"""
+    dates = sorted(df["date"].unique())[-HIST_SAMPLES:]
+    lab_pos = lab["date"].map(pos)
+    out, w = {}, None
+    for i, d in enumerate(dates):
+        if w is None or i % HIST_REWEIGHT == 0:
+            known = lab[lab_pos + HORIZON <= pos[d]]
+            w = (_weights(known, keys=keys, step=step)[0] if len(known)
+                 else {k: (1 / len(KEYS) if k in KEYS else 0.0) for k in keys})
+        g = df[df["date"] == d]
+        out[d] = {s: int(round(float(p))) for s, p in zip(g["symbol"], _composite(g, w))}
+    return out
+
+
 def all_dates(frames: dict) -> list:
     """요인 표들에 있는 모든 거래일 (오름차순)"""
     ds: set = set()
@@ -254,6 +273,7 @@ def build(frames: dict, names: dict | None = None, extra: pd.DataFrame | None = 
         }
     top = sorted(scores.items(), key=lambda kv: -kv[1]["pct"])[:150]
     return {
+        "history": history(df, lab, keys, pos, step),
         "date": last_date, "universe": int(len(today)), "horizon_days": HORIZON,
         "long": long, "history_from": cal[0], "history_days": len(cal), "sample_step": step,
         "weights": {k: round(v, 3) for k, v in w.items()}, "ic": {k: round(v, 3) for k, v in ic.items()},

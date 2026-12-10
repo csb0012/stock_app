@@ -27,6 +27,12 @@ def _no_external_security_calls(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "ntfy_topic", "")      # PC 의 .env 에 NTFY_TOPIC 이 있어도 테스트가 진짜 휴대폰 알림을 보내지 않게
     monkeypatch.setattr(settings, "invite_only", False)
     monkeypatch.setattr(settings, "require_totp", False)
+    # 퀀트 과거 기록은 퀀트 계산(accumulation._quant_sync)마다 저장됨 — 테스트가 실제 app/data 에 쓰지 않게
+    from app.services import accumulation
+    monkeypatch.setattr(accumulation, "_QHIST", tmp_path / "quant_hist.pkl")
+    # 장기 AI 국내 전 종목 순위는 실제 app/data/kr_daily.pkl 을 읽음 → 테스트에선 없음 (필요한 테스트가 직접 가짜로)
+    from app.services import longpick
+    monkeypatch.setattr(longpick, "kr_table", lambda: {})
     # 한국은행 홈페이지·Google 뉴스는 테스트에서 실제로 부르지 않음 (필요한 테스트가 직접 가짜로 바꿈)
     from app.services import bok, news
 
@@ -58,6 +64,10 @@ def _no_external_security_calls(monkeypatch, tmp_path):
     async def _no_naver_flow(client, sym, days):
         raise RuntimeError("테스트: 네이버 수급에 접속하지 않음")
     monkeypatch.setattr(flow_history, "fetch", _no_naver_flow)
+    # 운용 방식 기본값(국내 반반·미국 ETF, 2026-12-02)이 생기기 전의 AI 종목 매매 테스트가 그대로 돌게 — 기본 'ai'.
+    # 새 운용 방식은 test_strategy.py 가 실제 기본값(pe.DEFAULT_STRATEGY_REAL)으로 되돌려 검사
+    from app.services import paper_engine
+    monkeypatch.setattr(paper_engine, "DEFAULT_STRATEGY", {"KR": "ai", "US": "ai"})
     from app.api.routes import auth   # 로그인 실패·잠금 기록은 모듈에 남으므로 테스트마다 비움
     for d in (auth._fails, auth._locked, auth._acct_fails, auth._acct_locked):
         d.clear()
@@ -105,6 +115,8 @@ def api_client(monkeypatch):
     for r in (watchlist.router, portfolio.router, stocks.router, market.router, signals_route.router):
         app.include_router(r, prefix="/api")
     app.dependency_overrides[get_db] = _db
+    from app.services import papertrade as _pt
+    monkeypatch.setattr(_pt, "AsyncSessionLocal", Session)   # 실시간 판단 후보(관심·투자종목)도 메모리 DB 에서 (실제 DB 파일을 읽지 않게)
     app.dependency_overrides[get_current_user] = lambda: user
     # 예측 기록은 부가 기능 — 테스트에선 DB 에 안 씀
     from app.services import prediction_log

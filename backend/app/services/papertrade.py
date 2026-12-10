@@ -66,6 +66,10 @@ def config() -> dict:
                     "entry_guard": {"default": True, "label": pe.PARAM_LABELS["entry_guard"], "sim_only": True}},   # 실시간 계좌는 개장 직후 현재가 체결이라 안 씀
         "months": list(MONTHS), "weights": pe.WEIGHTS, "regime_exposure": pe.REGIME_EXPOSURE,
         "min_prob": pe.MIN_PROB, "max_accounts": MAX_ACCOUNTS,
+        "strategies": pe.STRATEGIES, "default_strategy": pe.DEFAULT_STRATEGY,
+        "core_etf": {m: {"symbol": v[0], "name": v[1]} for m, v in pe.CORE_ETF.items()}, "rotation": pe.ROTATION,
+        "strategy_markets": pe.STRATEGY_MARKETS,
+        "long": {"top": pe.longpick.TOP, "keep": pe.longpick.KEEP, "factors": [n for _, n in pe.longpick.FACTORS]},
     }
 
 
@@ -200,7 +204,7 @@ async def create_sim(user_id: int, market: str, capital, months: int, params: di
     if months not in MONTHS:
         raise ValueError(f"기간은 {', '.join(map(str, MONTHS))}개월 중 하나")
     capital = pe.check_capital(market, capital)
-    params = pe.clean_params(params)
+    params = pe.clean_params(params, market)
     if busy():
         raise RuntimeError("다른 시뮬레이션을 계산하는 중입니다 — 끝난 뒤 다시 시작하세요")
     async with AsyncSessionLocal() as db:
@@ -234,6 +238,9 @@ async def _run_sim(sim_id: int, market: str, capital: float, months: int, params
             start = (end - timedelta(days=int(months * 30.44))).isoformat()
             end_s = end.isoformat()
             items = base_universe(market)
+            ci = pe.core_item(params, market)
+            if ci and all(i["symbol"] != ci["symbol"] for i in items):
+                items.append(ci)
             progress(f"일봉 받는 중 ({len(items)}종목)", 0, len(items))
             kr_count = months * 22 + pe.WARMUP + 20 + int(pe.ADAPT_WARMUP_DAYS * 0.7)   # 학습형 비중용 앞쪽 점수까지
             stocks, errors = await fetch_stocks(market, items, kr_count, "5y", progress)
@@ -315,6 +322,7 @@ def _after_close(market: str) -> bool:
 def sim_row(sim: PaperSim, full: bool = False) -> dict:
     d = {"id": sim.id, "market": sim.market, "capital": sim.capital, "months": sim.months,
          "params": json.loads(sim.params), "status": sim.status, "error": sim.error,
+         "strategy": pe.strategy_view(json.loads(sim.params), sim.market),
          "summary": json.loads(sim.summary) if sim.summary else None,
          "created_at": sim.created_at.isoformat() if sim.created_at else None,
          "progress": sim_progress(sim.id) if sim.status == "running" else None}
@@ -342,7 +350,7 @@ async def create_account(user_id: int, market: str, capital, params: dict | None
     if market not in ("KR", "US"):
         raise ValueError("시장은 KR 또는 US")
     capital = pe.check_capital(market, capital)
-    params = pe.clean_params(params)
+    params = pe.clean_params(params, market)
     async with AsyncSessionLocal() as db:
         n = len((await db.execute(select(PaperAccount.id).where(PaperAccount.user_id == user_id))).all())
         if n >= MAX_ACCOUNTS:
@@ -356,8 +364,9 @@ async def create_account(user_id: int, market: str, capital, params: dict | None
     return acc
 
 
-async def _live_universe(market: str, user_id: int, positions: dict) -> tuple:
-    """→ (종목 목록, 덮어쓸 퀀트·매집 값)"""
+async def _live_universe(market: str, user_id: int, positions: dict, long: bool = False) -> tuple:
+    """→ (종목 목록, 덮어쓸 퀀트·매집 값). long = 운용 방식이 장기 AI — 국내 전 종목 장기 순위 상위를 후보에 넣음
+    (다른 방식의 후보는 그대로 — 장기 순위 값만 행에 붙음)"""
     from app.services import accumulation
     items = {i["symbol"]: i for i in base_universe(market)}
     async with AsyncSessionLocal() as db:
@@ -391,6 +400,20 @@ async def _live_universe(market: str, user_id: int, positions: dict) -> tuple:
         for t in (q.get("top") or [])[:10]:
             items.setdefault(t["symbol"], {"symbol": t["symbol"], "name": t.get("name") or t["symbol"]})
         scores, qs = r.get("scores") or {}, q.get("scores") or {}
+        # 장기 AI(longpick): 국내 전 종목 장기 순위 — 상위 KEEP 종목을 후보에 넣고, 모든 후보의 순위를 전 종목 기준으로
+        try:
+            from app.services import longpick
+            lt = await asyncio.to_thread(longpick.kr_table)   # 파일이 바뀐 첫 계산은 약 10초 — 화면 요청을 막지 않게
+        except Exception as e:   # noqa: BLE001 — 장기 순위를 못 만들어도 다른 판단은 그대로 (장기 AI 는 후보끼리 순위)
+            print(f"[paper] 장기 순위 실패: {e}")
+            lt = {}
+        if lt and long:
+            from app.services import stock_master
+            for sym, _ in sorted(lt.items(), key=lambda kv: kv[1]["lrank"])[:longpick.KEEP]:
+                items.setdefault(sym, {"symbol": sym, "name": (stock_master.get("KR", sym) or {}).get("name") or sym})
+        if lt:
+            for sym in items:
+                overrides.setdefault(sym, {})["long"] = lt.get(sym)
         for sym in items:
             o = {}
             if sym in qs:
@@ -478,6 +501,46 @@ async def _intraday_stocks(market: str, items: list) -> tuple:
     return out, errors
 
 
+async def _past_probs(market: str, symbols, since: str) -> dict:
+    """{(기준일, 종목): 확률} — 백테스트에 저장된 walk-forward AI 확률 (학습형 비중을 오늘과 같은 신호로 매기려고)"""
+    from app.models.prediction import BacktestLog
+    syms, out = list(symbols), {}
+    async with AsyncSessionLocal() as db:
+        for i in range(0, len(syms), 400):    # SQLite 변수 개수 한도
+            rows = (await db.execute(select(BacktestLog.symbol, BacktestLog.base_date, BacktestLog.probability).where(
+                BacktestLog.market == market, BacktestLog.base_date >= since,
+                BacktestLog.symbol.in_(syms[i:i + 400])))).all()
+            out.update({(d, sym): p for sym, d, p in rows if p is not None})
+    return out
+
+
+async def _adaptive(market: str, stocks: dict, feats: dict, last: str, since: str) -> dict | None:
+    """학습형 비중 — 과거 행을 오늘 쓰는 신호(AI 확률·전 종목 퀀트)로 맞춘 뒤(pe.align_past) 계산"""
+    from app.services import accumulation
+    try:
+        pp = await _past_probs(market, stocks.keys(), since)
+    except Exception as e:   # noqa: BLE001 — 백테스트 기록을 못 읽으면 원래 값으로
+        print(f"[paper] 백테스트 확률 읽기 실패: {e}")
+        pp = {}
+    qh = accumulation.quant_history() if market == "KR" else {}
+    af, info = pe.align_past(feats, last, pp, qh)
+    aw = await asyncio.to_thread(pe.adaptive_weights, af, pe.forward_labels(stocks), last)
+    if aw:
+        aw["basis"] = info
+    return aw
+
+
+def _full_quant_only(market: str, rows: dict, overrides: dict):
+    """국내: 전 종목 퀀트 점수가 있으면 그 점수가 없는 종목(거래대금 1억 미만·상장 1년 미만)은 퀀트 중립 —
+    후보끼리 가격 요인만으로 낸 값(검증 안 된 다른 점수)을 섞지 않음. 학습형 비중의 과거 채점과 같은 기준"""
+    from app.services import accumulation
+    if market != "KR" or not ((accumulation.result() or {}).get("quant") or {}).get("scores"):
+        return
+    for sym, row in rows.items():
+        if (overrides.get(sym) or {}).get("quant") is None:
+            row["quant"], row["grade"] = None, None
+
+
 async def _intraday_aw(market: str, stocks: dict, day: str) -> dict | None:
     """장중 판단의 학습형 비중 — 확정된 일봉(오늘 봉 뺌)으로 하루 한 번 계산해 둠"""
     c = _intra
@@ -486,7 +549,7 @@ async def _intraday_aw(market: str, stocks: dict, day: str) -> dict | None:
         last_closed = max(v["candles"][-1]["date"][:10] for v in hist.values())
         ff = (date.fromisoformat(last_closed) - timedelta(days=200)).isoformat()
         feats = await asyncio.to_thread(pe.build_features, hist, market, ff)
-        c["aw"] = await asyncio.to_thread(pe.adaptive_weights, feats, pe.forward_labels(hist), day)
+        c["aw"] = await _adaptive(market, hist, feats, day, ff)
         c["aw_done"] = True
     return c["aw"]
 
@@ -519,7 +582,10 @@ async def analyze_live(market: str, user_id: int, positions: dict, params: dict,
     → {rows: {종목: 그날 행}, regime, events(다음 거래일), aw(학습형 비중), last(기준일), errors, index, prev_close: {종목: 전날 종가}}"""
     from app.services.quote import analyze_candles
     from app.services import events
-    items, overrides = await _live_universe(market, user_id, positions)
+    items, overrides = await _live_universe(market, user_id, positions, pe.strategy_of(params, market) in pe.LONG_STRATEGIES)
+    ci = pe.core_item(params, market)   # 운용 방식의 지수 ETF (KODEX 200 / SPY) — 시세가 있어야 비중을 맞춤
+    if ci and all(i["symbol"] != ci["symbol"] for i in items):
+        items.append(ci)
     if intraday:
         stocks, errors = await _intraday_stocks(market, items)
     else:
@@ -547,9 +613,10 @@ async def analyze_live(market: str, user_id: int, positions: dict, params: dict,
         # 학습형 비중: 최근 약 140거래일 점수와 그 뒤 결과로 (오늘 판단엔 오늘까지 확정된 결과만)
         feat_from = (date.fromisoformat(last) - timedelta(days=200)).isoformat() if adaptive else last
         feats = await asyncio.to_thread(pe.build_features, stocks, market, feat_from, probs, overrides)
-        aw = (await asyncio.to_thread(pe.adaptive_weights, feats, pe.forward_labels(stocks), last)) if adaptive else None
+        aw = (await _adaptive(market, stocks, feats, last, feat_from)) if adaptive else None
         index = _closed_only(market, await fetch_index(market, "2y"))
     rows = feats.get(last) or {}
+    _full_quant_only(market, rows, overrides)
     pe.rescore(rows, aw["weights"] if aw else pe.WEIGHTS)
     apply_signals(rows, overrides)
     regime = pe.regime_on(pe.regime_map(index), last)
@@ -566,7 +633,8 @@ async def decide_account(acc_id: int, manual: bool = False) -> dict:
             acc = await db.get(PaperAccount, acc_id)
             if acc is None:
                 raise LookupError("계좌 없음")
-            market, params, state = acc.market, json.loads(acc.params), _state(acc)
+            market, state = acc.market, _state(acc)
+            params = pe.effective_params(json.loads(acc.params), market)   # 운용 방식(ETF·반반) 반영
             if not manual and acc.last_decision_day == market_today(market).isoformat():
                 return {"ok": True, "skipped": "오늘 판단 이미 함"}   # 자동 실행이 기다리는 사이 다른 판단이 끝남
             try:
@@ -622,7 +690,8 @@ async def fill_pending(acc_id: int) -> int:
             acc = await db.get(PaperAccount, acc_id)
             if acc is None:
                 return 0
-            state, params, market = _state(acc), json.loads(acc.params), acc.market
+            state, market = _state(acc), acc.market
+            params = pe.effective_params(json.loads(acc.params), market)
             if not state["pending"]:
                 return 0
             live = await live_prices([{"market": market, "symbol": o["symbol"]} for o in state["pending"]])
@@ -658,7 +727,8 @@ async def check_exits(acc_id: int) -> int:
             acc = await db.get(PaperAccount, acc_id)
             if acc is None:
                 return 0
-            state, market, params = _state(acc), acc.market, json.loads(acc.params)
+            state, market = _state(acc), acc.market
+            params = pe.effective_params(json.loads(acc.params), market)
             if not state["positions"]:
                 return 0
             live = await live_prices([{"market": market, "symbol": s} for s in state["positions"]])
@@ -668,7 +738,7 @@ async def check_exits(acc_id: int) -> int:
                 if not px:
                     continue
                 p = state["positions"][sym]
-                ex = pe.live_exit(p, float(px), params)   # 손절·목표 + AI 매도 판단(손절 보류·익절 보류·강제 손절)
+                ex = pe.live_exit(p, float(px), params, sym)   # 손절·목표 + AI 매도 판단 (운용 방식의 지수 ETF 는 계속 보유)
                 if ex and ex[0] in ("hold", "ride"):
                     acts.append(f"{p['name']} {ex[1]}")
                     continue
@@ -707,10 +777,11 @@ async def account_view(acc: PaperAccount, db, full: bool = False) -> dict:
         bench_ret = round((eqs[-1].bench / acc.bench_start - 1) * 100, 2)
     d = {
         "id": acc.id, "name": acc.name, "market": market, "capital": acc.capital, "params": json.loads(acc.params),
+        "strategy": pe.strategy_view(json.loads(acc.params), market),
         "created_at": acc.created_at.isoformat() if acc.created_at else None, "active": acc.active,
         "cash": round(state["cash"], 2), "equity": round(eq, 2), "return_pct": round((eq / acc.capital - 1) * 100, 2),
         "bench_return_pct": bench_ret, "benchmark": INDEX[market][1],
-        "positions": pe.positions_view(state, market), "pending": state["pending"],
+        "positions": pe.positions_view(state, market, pe.effective_params(json.loads(acc.params), market)), "pending": state["pending"],
         "last_decision_day": acc.last_decision_day, "last_error": acc.last_error, "price_error": price_error,
         "market_open": is_market_open(market),
     }

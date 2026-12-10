@@ -13,7 +13,15 @@ export default function Login() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const loc = useLocation();
-  const notice = (loc.state as any)?.notice as string | undefined;
+  // 알림 문구: 화면 이동 state, 없으면 sessionStorage 예비본 (탈퇴 직후 로그아웃과 화면 이동이 겹쳐 state 가 사라지는 경우 — 한 번 보여주고 지움)
+  const [notice] = useState<string | undefined>(() => {
+    let n = (loc.state as any)?.notice as string | undefined;
+    try {
+      n = n || sessionStorage.getItem("login-notice") || undefined;
+      sessionStorage.removeItem("login-notice");
+    } catch { /* 저장소를 못 쓰면 state 만 */ }
+    return n;
+  });
   const next = safeNext(new URLSearchParams(loc.search).get("next"));   // 휴대폰 알림 등으로 들어온 화면
 
   const handleSubmit = async (e: React.FormEvent) => {

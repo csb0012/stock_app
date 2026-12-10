@@ -13,7 +13,7 @@ if "%VENV%"=="" (
 )
 
 :: 백엔드 — 127.0.0.1 로만 열어서 같은 네트워크의 다른 PC에서 접속 못 하게 함
-start "StockApp Backend" cmd /k "cd /d "%~dp0backend" && call "%VENV%\Scripts\activate.bat" && python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000"
+start "StockApp Backend" cmd /k "cd /d "%~dp0backend" && call "%VENV%\Scripts\activate.bat" && python -m uvicorn app.main:app --reload --reload-dir app --host 127.0.0.1 --port 8000"
 
 :: 2초 대기 후 프론트엔드
 timeout /t 2 /nobreak > nul

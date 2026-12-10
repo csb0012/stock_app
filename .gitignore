@@ -48,4 +48,5 @@ backend/app/data/fundamentals_kr.json
 backend/app/data/quant_frames.pkl
 backend/app/data/kr_daily.pkl
 backend/app/data/flow_history.pkl
+backend/app/data/quant_hist.pkl
 backend/app/data/*.tmp

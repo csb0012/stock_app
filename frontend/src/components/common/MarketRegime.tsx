@@ -16,6 +16,48 @@ export function useRegime() {
 
 const sgn = (v: number | null | undefined) => (v == null ? "-" : `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`);
 
+const away = (v: number | null | undefined, line: string) =>
+  v == null ? null : `${line}보다 ${Math.abs(v).toFixed(1)}% ${v >= 0 ? "위" : "아래"}`;
+
+/** 지수 한 줄 쉬운 설명: 지금 위치 + 매도 흔적 + 과거 이 상태 성적 */
+export function explain(x: any): string {
+  const parts = [
+    [away(x.vs_ma200, "200일선"), away(x.vs_ma50, "50일선")].filter(Boolean).join(", "),
+    x.ma200_up == null ? null : `큰 흐름(200일선)은 ${x.ma200_up ? "아직 오르는 중" : "내리는 중"}`,
+    x.dist_days == null ? null : `최근 25거래일 중 매도 흔적(분산일) ${x.dist_days}일${x.dist_days >= 5 ? " — 많음" : ""}`,
+    x.days_in_state ? `이 상태 ${x.days_in_state}거래일째` : null,
+  ].filter(Boolean);
+  const v = x.validation?.find((r: any) => r.state === x.state);
+  const past = v?.up_rate != null && v.base_up_rate != null
+    ? ` ${x.period?.[0]?.slice(0, 4) ?? "과거"}년 이후 이 상태에서 20거래일 뒤 오른 비율 ${v.up_rate}% (평소 ${v.base_up_rate}%${v.avg_ret != null ? `, 평균 ${sgn(v.avg_ret)}` : ""}).`
+    : "";
+  return `${parts.join(" · ")}. ${x.advice ? `${x.advice}.` : ""}${past}`;
+}
+
+const ACTION_COLOR: Record<string, string> = { "매수": "var(--green)", "분할 매수": "var(--accent)", "관망": "var(--text-muted)" };
+const money = (v: number, cur: string) => (cur === "KRW" ? `${Math.round(v).toLocaleString()}원` : `$${v.toFixed(2)}`);
+
+/** 지수 ETF 추천 한 줄: 매수 / 분할 매수 / 관망 + 추천 매수가 (서버 market_regime.etf_advice) */
+function EtfAdvice({ a }: { a: any }) {
+  const c = ACTION_COLOR[a.action] || "var(--text-secondary)";
+  return (
+    <div data-testid="etf-advice" style={{ marginTop: 3, marginLeft: 10, paddingLeft: 9, borderLeft: `2px solid ${c}` }}>
+      <p>
+        <span style={{ color: "var(--text-muted)" }}>ETF 추천 · {a.name} ({a.symbol}) </span>
+        <strong data-testid="etf-action" style={{ color: c }}>{a.headline}</strong>
+        {a.buy_price != null && (
+          <span> · 추천 매수가 <strong data-testid="etf-price">{money(a.buy_price, a.currency)}</strong> 근처
+            <span style={{ color: "var(--text-muted)" }}> ({a.price_date} 종가)</span></span>
+        )}
+      </p>
+      <ul style={{ margin: "2px 0 0 16px", fontSize: 11, color: "var(--text-muted)" }}>
+        {a.reasons.map((r: string) => <li key={r}>{r}</li>)}
+        <li>{a.buy_note}</li>
+      </ul>
+    </div>
+  );
+}
+
 /** 대시보드: 지수별 시장 상태 (CAN SLIM 'M') + 상태별 과거 검증 */
 export default function MarketRegimePanel() {
   const { data, error, isLoading, isFetching } = useRegime();
@@ -51,6 +93,25 @@ export default function MarketRegimePanel() {
           </div>
         ))}
       </div>
+      {items.some((x) => !x.error) && (
+        <div data-testid="regime-explain" style={{
+          marginTop: 10, padding: "10px 12px", borderRadius: 8, fontSize: 12, lineHeight: 1.65, color: "var(--text-secondary)",
+          border: "1px solid color-mix(in srgb, var(--accent) 25%, transparent)", background: "color-mix(in srgb, var(--accent) 4%, transparent)",
+        }}>
+          {items.filter((x) => !x.error).map((x) => (
+            <div key={x.key} data-testid="regime-explain-row" style={{ marginBottom: 8 }}>
+              <p><strong style={{ color: COLOR[x.state] }}>{x.name} — {x.state}</strong> · {explain(x)}</p>
+              {x.etf && <EtfAdvice a={x.etf} />}
+            </div>
+          ))}
+          <p style={{ marginTop: 6, fontSize: 11, color: "var(--text-muted)" }}>
+            읽는 법: <strong>50일선</strong> = 최근 약 2달 반 평균 가격(단기 흐름), <strong>200일선</strong> = 최근 약 10달 평균 가격(큰 흐름, ↗ 오르는 중 / ↘ 내리는 중).
+            {" "}<strong>분산일</strong> = 최근 25거래일 중 지수가 0.2% 넘게 빠지면서 거래량은 전날보다 많았던 날 — 큰손이 파는 흔적, 5일 이상이면 주의.
+            {" "}<strong>상승 추세</strong> = 지수 &gt; 50일선 &gt; 200일선, 200일선 오르는 중, 분산일 4일 이하 · <strong>하락 추세</strong> = 지수가 200일선 아래 · 그 사이는 <strong>상승 압박</strong>.
+            {" "}AI 모의투자·KIS 에서는 AI 종목 매매(반반의 AI 쪽 포함)가 이 상태로 종목 비중 상한을 정합니다(상승 추세 100% · 상승 압박 60% · 하락 추세 30%) — 지수 ETF 부분과 장기 AI 는 줄이지 않습니다(20년 검증 그대로).
+          </p>
+        </div>
+      )}
       {items.length > 0 && (
         <button onClick={() => setOpen(!open)} style={{ display: "flex", alignItems: "center", gap: 4, marginTop: 8, background: "none", border: "none", padding: 0, cursor: "pointer", color: "var(--accent)", fontSize: 11.5 }}>
           {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />} 상태별 과거 성과 (이 기준이 실제로 의미가 있었나)
@@ -76,7 +137,7 @@ export default function MarketRegimePanel() {
             </tbody>
           </table>
           <p style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 6 }}>
-            기간: {items.find((x) => !x.error)?.period?.join(" ~ ")} (Yahoo 일봉 5년). 분산일 = 최근 25거래일 중 0.2% 이상 하락 + 거래량 증가한 날 (IBD 방식).
+            기간: {items.filter((x) => !x.error).map((x) => `${x.name} ${x.period?.join("~")}`).join(" · ")} (Yahoo 일봉, 2000년부터). 분산일 = 최근 25거래일 중 0.2% 이상 하락 + 거래량 증가한 날 (IBD 방식).
             과거 경향일 뿐 앞으로도 같다는 보장은 없음.
           </p>
         </div>
