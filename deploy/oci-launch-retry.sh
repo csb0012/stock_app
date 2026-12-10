@@ -36,6 +36,22 @@ q() { oci "$@" --raw-output 2>/dev/null; }
 
 command -v oci >/dev/null 2>&1 || { say "oci 명령이 없음 — Cloud Shell 이 아니면 pip install oci-cli 먼저 (docs/setup-cloud.md 의 docker run 명령은 자동 설치)"; exit 1; }
 
+# PC Docker: ~/.oci 는 Windows 폴더를 빌려 쓰는 것(-v)이라, 며칠 돌다 Docker 가 그 연결을 잃으면
+# 'Input/output error' 로 읽기가 실패함 (사용자 제보 2026-12-10: 5848번째 시도 뒤 SSH 공개키를 못 읽고 중단)
+# → 시작할 때 컨테이너 안(/tmp)으로 복사해 두고 그 복사본만 씀. 새로 만드는 SSH 키는 여전히 ~/.oci 에 저장(PC 에 남아야 함)
+OCI_LOCAL=""
+if [ -z "${OCI_CLI_CLOUD_SHELL:-}" ] && [ -z "${OCI_CLI_CONFIG_FILE:-}" ] && [ -f "$HOME/.oci/config" ]; then
+  OCI_LOCAL=$(mktemp -d)
+  if cp -r "$HOME/.oci/." "$OCI_LOCAL/" 2>/dev/null; then
+    # key_file=~/.oci/... 또는 /root/.oci/... → 복사본 경로
+    sed -i -e "s#~/\.oci/#$OCI_LOCAL/#g" -e "s#$HOME/\.oci/#$OCI_LOCAL/#g" "$OCI_LOCAL/config"
+    chmod 600 "$OCI_LOCAL"/* 2>/dev/null
+    export OCI_CLI_CONFIG_FILE="$OCI_LOCAL/config"
+  else
+    OCI_LOCAL=""
+  fi
+fi
+
 # --- 기본 정보 ---
 T=${OCI_TENANCY:-}
 # PC 에서 돌릴 때: ~/.oci/config 의 [DEFAULT] tenancy= 값
@@ -131,6 +147,10 @@ PY
     say "SSH 키 생성: $KEY (개인키) / $KEY.pub"
   fi
 
+  # 공개키도 컨테이너 안 복사본으로 (위와 같은 이유 — 반복 중엔 Windows 폴더를 안 읽음)
+  PUB=$(mktemp)
+  cp "$KEY.pub" "$PUB" || { say "SSH 공개키($KEY.pub)를 못 읽음 — Docker Desktop 을 다시 켜고 docker rm oci-retry 후 다시 실행"; exit 1; }
+
   # --- 4) 이미지 ---
   IMG=$(q compute image list --compartment-id "$T" --operating-system "Canonical Ubuntu" \
     --operating-system-version "24.04" --shape "$SHAPE" --sort-by TIMECREATED --sort-order DESC --limit 1 \
@@ -153,7 +173,7 @@ PY
     out=$(oci compute instance launch --availability-domain "$AD" --compartment-id "$T" \
       --shape "$SHAPE" "${SHAPE_CONFIG[@]}" \
       --image-id "$IMG" --subnet-id "$SUBNET" --assign-public-ip true \
-      --display-name "$NAME" --ssh-authorized-keys-file "$KEY.pub" \
+      --display-name "$NAME" --ssh-authorized-keys-file "$PUB" \
       --query data.id --raw-output 2>&1)
     msg=$(echo "$out" | grep -o '"message": *"[^"]*"' | head -1 | sed 's/"message": *//')
     if [[ "$out" == ocid1.instance* ]]; then

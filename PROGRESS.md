@@ -1263,6 +1263,15 @@ pull 후 패키지 목록이 바뀌었을 때:
   LIMITS_US 1,500·400, ai_exit·avg_down 기본 꺼짐, `_guard`), 파일·함수 이름, API 경로(/kis/status·/kis/orders·/kis/log·/quant·/signals/status·/flows/overview·/paper/accounts/{id}·/predictions/review)를 코드와 대조.
   AI 모의투자·KIS 판단 반영: 안 함 (문서만)
 
+### 2026-12-10 — Oracle VM 자동 재시도: Windows 폴더 연결이 끊겨도 계속 (`deploy/oci-launch-retry.sh`)
+- 사용자 제보: PC Docker 로 5848번째 시도(약 6일) 뒤 `다른 오류 — 중단: Invalid value for '--ssh-authorized-keys-file': '/root/.oci/stock_ssh_key.pub': Input/output error`
+  → 원인: `~/.oci` 는 Windows 폴더를 빌려 쓰는 것(-v)이라 Docker 가 그 연결을 잃으면 읽기가 실패 (VM 은 안 만들어짐 — 그 전 시도는 모두 '자리 없음')
+- 고침: 시작할 때 `~/.oci`(설정·API 키)를 컨테이너 안 임시 폴더로 복사하고 `OCI_CLI_CONFIG_FILE` 로 그 복사본을 씀(`key_file` 경로도 복사본으로 바꿈),
+  SSH 공개키도 복사본으로 주문. 새로 만드는 SSH 키는 그대로 `~/.oci` 에 저장(PC 에 남아야 함). Cloud Shell 은 그대로
+- 검증: 가짜 `oci` 명령으로 실행 — 첫 시도 '자리 없음' 뒤 원래 `~/.oci` 폴더를 지워도(연결 끊김 흉내) 두 번째 시도에 성공·공인 IP 출력, SSH 키가 없는 처음 실행도 성공,
+  고치기 전 스크립트는 같은 상황에서 사용자와 같은 'Input/output error' 로 중단. `bash -n` 문법, `bash scripts/check.sh` 통과 (pytest 381, 화면 90/90).
+  AI 모의투자·KIS 판단 반영: 안 함 (서버 만들기 스크립트). **실서버 미검증**: 실제 Oracle·PC Docker 에서는 사용자가 다시 실행해 확인
+
 ## 알려진 이슈 / 확인 필요
 - [ ] **퀀트 1년 버전 (2026-12-01)** — pull 후 서버를 켜면 2분 뒤 전 종목 일봉 3년을 처음 받음(실서버 20~30분, 모의 시세 키면 몇 시간). 그동안 퀀트 화면은 예전 점수.
   끝나면 '퀀트 점수' 검증 칸에 '일봉 약 3년 치 · 검증 기간 N거래일'. 5분 뒤부터 네이버 과거 수급(약 1시간)·연간 실적을 받고 '받는 중' 표시 → 끝나면 비중 다시.

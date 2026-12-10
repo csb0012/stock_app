@@ -285,6 +285,8 @@ PC 가 켜져 있는 동안 계속 재시도한다. Docker Desktop 만 있으면
    powercfg /change standby-timeout-ac 0
    ```
    PC 를 껐다 켰으면 `docker rm oci-retry` 후 3번 명령을 다시 실행한다 (만든 네트워크·SSH 키는 그대로 다시 씀).
+   `Input/output error` 로 멈췄으면 Docker 가 Windows 폴더 연결을 잃은 것 — `git pull` 후 같은 방법으로 다시 실행 (지금 스크립트는 시작할 때 키를 컨테이너 안에 복사해 두어 이걸로 안 멈춤).
+   `docker logs` 마지막에 `자리 없음` 만 있었으면 VM 은 아직 안 만들어진 것.
 5. **성공하면** 로그 마지막에 `서버 공인 IP` 가 나온다. SSH 개인키는 `C:\Users\내이름\.oci\stock_ssh_key` 에 있다 → 3단계용으로 복사:
    ```powershell
    Copy-Item $env:USERPROFILE\.oci\stock_ssh_key $env:USERPROFILE\.ssh\oracle.key
