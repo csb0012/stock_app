@@ -229,3 +229,39 @@ export const SURGE = {
       stats: { mean20: -5.41, hit: 30, n: 10309, period: "2023~2026" } },
   ],
 };
+
+// 매수 추천 (/api/buy-now) — buy_now.view() 와 같은 모양
+const bnItem = (symbol, name, price, chg, status, extra = {}) => ({
+  symbol, name, price, change_pct: chg, score: 72, prob: 61, quant: 80, grade: "A", lrank: null, tags: [],
+  status, levels: { buy_price: Math.round(price * 0.98), buy_low: Math.round(price * 0.97), buy_high: Math.round(price * 0.99),
+                    buy_comment: "약상승 — 20일선 부근까지 눌리면 매수", target_price: Math.round(price * 1.06), stop_loss: Math.round(price * 0.93) },
+  rule_stop: Math.round(price * 0.93), rule_target: Math.round(price * 1.15), max_hold: 20, confirmed: true, ...extra,
+});
+const ST = {
+  buy: { key: "buy", label: "지금 매수", note: "지금 가격이 적정가 범위 안 — 2~3번 나눠서" },
+  limit: { key: "limit", label: "적정가 대기", note: "적정가 1,161,300원 (지금보다 -2.0%) 에 지정가로 걸어 두기" },
+  chase: { key: "chase", label: "쫓지 않음", note: "오늘 +4.2% 올라 지금 사면 비쌈 — 적정가 170,030원 근처로 내려오면" },
+};
+export const BUY_NOW_KR = {
+  result: {
+    market: "KR", mode: "intraday", base_date: day(0), at: `${day(0)}T10:20:00+09:00`, regime: "하락 추세", events: ["옵션 만기"],
+    notes: [], errors: [], universe: 64, strategy: { key: "half_long", label: "반반(장기) — 지수 ETF 50% + 장기 AI 50%" },
+    picks: [
+      bnItem("069500", "KODEX 200", 52000, 0.4, ST.buy, { core: true, weight_pct: 50, rule_stop: null, rule_target: null, max_hold: null, reason: "운용 방식 '반반(장기)' — 지수 ETF 를 자산의 50% 까지" }),
+      bnItem("000660", "SK하이닉스", 1185000, 2.6, ST.limit, { lrank: 1, weight_pct: 5, rule_stop: null, rule_target: null, max_hold: null,
+        reason: "장기 순위 1위/1912 — 1년 모멘텀 +210% · 변동성 연 45% · 52주 고점 대비 -3%", confirmed: false }),
+    ],
+    short: [bnItem("005930", "삼성전자", 173500, 4.2, ST.chase, { tags: ["쌍끌이 3일"] })],
+    short_rule: { buy_score: 60, min_prob: 55, trend_filter: true, stop_pct: 7, take_pct: 15, max_hold: 20 },
+  },
+  running: false, error: null, phase: "open", interval_min: 10, next_at: `${day(0)}T10:30+09:00`, can_refresh: true,
+};
+export const BUY_NOW_US = {
+  result: {
+    market: "US", mode: "close", base_date: day(-1), at: `${day(0)}T06:15:00-05:00`, regime: "상승 추세", events: [], notes: [], errors: [],
+    universe: 40, strategy: { key: "etf", label: "지수 ETF 보유" },
+    picks: [bnItem("SPY", "SPDR S&P 500 ETF", 590.12, 0.3, ST.buy, { core: true, weight_pct: 99.5, rule_stop: null, rule_target: null, max_hold: null })],
+    short: [], short_rule: { buy_score: 60, min_prob: 55, trend_filter: true, stop_pct: 7, take_pct: 15, max_hold: 20 },
+  },
+  running: false, error: null, phase: "closed", interval_min: 10, next_at: null, can_refresh: true,
+};

@@ -574,12 +574,17 @@ def apply_signals(rows: dict, overrides: dict):
             row["tags"] = tags
 
 
+# 화면 '매수 추천'(buy_now)이 쓰는 추천 매입가·목표가·손절가 (analysis.predict_next_day 의 가격대 — 판단 점수와 무관)
+LEVEL_KEYS = ("buy_price", "buy_low", "buy_high", "buy_gap_pct", "buy_comment", "target_price", "stop_loss")
+
+
 async def analyze_live(market: str, user_id: int, positions: dict, params: dict, intraday: bool = False) -> dict:
     """실시간 판단에 쓰는 오늘 점수 — 확정된 마지막 종가 기준 (실시간 모의투자 계좌와 KIS 모의투자 주문 제안이 같이 씀).
     intraday = 장중 판단 (KIS 모의투자 장중 제안, 몇 분마다): 오늘 미완성 봉을 '지금 가격으로 마감한다면'으로 넣어 판단 (거래량은 하루치로 환산).
     지난 일봉·학습형 비중·지수는 하루 한 번만 받고(_intra), 판단할 때마다 현재가만 새로 받음 (KIS 호출 = 멀티종목 시세 1~2번).
     AI 는 확정된 종가로 만들어지고 검증됐으므로 장중 판단은 그만큼 덜 검증된 근사 — 시장 상태(지수)는 확정된 종가로.
-    → {rows: {종목: 그날 행}, regime, events(다음 거래일), aw(학습형 비중), last(기준일), errors, index, prev_close: {종목: 전날 종가}}"""
+    → {rows: {종목: 그날 행}, regime, events(다음 거래일), aw(학습형 비중), last(기준일), errors, index, prev_close: {종목: 전날 종가},
+       levels: {종목: 추천 매입가 등 LEVEL_KEYS — 화면용}}"""
     from app.services.quote import analyze_candles
     from app.services import events
     items, overrides = await _live_universe(market, user_id, positions, pe.strategy_of(params, market) in pe.LONG_STRATEGIES)
@@ -597,11 +602,12 @@ async def analyze_live(market: str, user_id: int, positions: dict, params: dict,
         raise RuntimeError("일봉을 받은 종목이 없음 — " + " / ".join(errors[:3]))
     last = max(s["candles"][-1]["date"][:10] for s in stocks.values())
     stocks = {k: v for k, v in stocks.items() if v["candles"][-1]["date"][:10] == last}
-    probs = {}
+    probs, levels = {}, {}
     for sym, s in stocks.items():
         try:
             a = await asyncio.to_thread(analyze_candles, market, s["candles"], 0, 0, None, None, sym)
             probs[sym] = a["prediction"]["probability"]
+            levels[sym] = {k: a["prediction"].get(k) for k in LEVEL_KEYS}   # 화면용 추천 매입가 (판단엔 안 씀 — buy_now)
         except Exception as e:   # 학습 모델 포함 확률 실패 → 규칙 점수 확률 (build_features 가 계산)
             print(f"[paper] {sym} AI 추천 확률 실패: {e}")
     adaptive = bool(params.get("adaptive"))
@@ -623,7 +629,8 @@ async def analyze_live(market: str, user_id: int, positions: dict, params: dict,
     nxt = next_trading_day(market, date.fromisoformat(last)).isoformat()
     ev = pe.event_labels(market, nxt, events._cache["events"])
     prev = {k: float(v["candles"][-2]["close"]) for k, v in stocks.items() if len(v["candles"]) >= 2}
-    return {"rows": rows, "regime": regime, "events": ev, "aw": aw, "last": last, "errors": errors, "index": index, "prev_close": prev}
+    return {"rows": rows, "regime": regime, "events": ev, "aw": aw, "last": last, "errors": errors, "index": index, "prev_close": prev,
+            "levels": levels}
 
 
 async def decide_account(acc_id: int, manual: bool = False) -> dict:

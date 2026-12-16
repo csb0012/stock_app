@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from app.core.database import init_db
 from app.core.config import settings
-from app.api.routes import auth, admin as admin_route, stocks, market, watchlist, portfolio, predictions, chat, themes as themes_route, accumulation as accumulation_route, papertrade as papertrade_route, kis as kis_route, signals as signals_route
+from app.api.routes import auth, admin as admin_route, stocks, market, watchlist, portfolio, predictions, chat, themes as themes_route, accumulation as accumulation_route, papertrade as papertrade_route, kis as kis_route, signals as signals_route, buy_now as buy_now_route
 import asyncio
 from app.services import stock_master, prediction_log, extras, backtest, ml_model, scheduler, flows
 from app.services.repair import repair_symbols
@@ -49,9 +49,13 @@ async def lifespan(app: FastAPI):
     from app.services import gurus, signals
     guru_task = asyncio.create_task(gurus.loop())
     signal_task = asyncio.create_task(signals.loop())
+    # 매수 추천 화면 — 장중 10분마다 · 장 마감 15분 뒤 AI 판단 (AI 모의투자·KIS 와 같은 함수) — buy_now.py
+    from app.services import buy_now
+    buy_task = asyncio.create_task(buy_now.loop())
     # 대시보드 데이터 미리 받기 (첫 화면 대기 줄이기)
     asyncio.get_event_loop().call_later(2.0, market.warm_overview)
     yield
+    buy_task.cancel()
     guru_task.cancel()
     signal_task.cancel()
     ws_task.cancel()
@@ -123,6 +127,7 @@ app.include_router(accumulation_route.quant_router, prefix="/api")
 app.include_router(papertrade_route.router, prefix="/api")
 app.include_router(kis_route.router, prefix="/api")
 app.include_router(signals_route.router, prefix="/api")
+app.include_router(buy_now_route.router, prefix="/api")
 
 
 @app.get("/api/health")

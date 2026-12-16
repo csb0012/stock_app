@@ -49,6 +49,8 @@ function makeApi(overrides = {}) {
     "GET /api/market/swing": (req) => (new URL(req.url()).searchParams.get("market") === "US"
       ? { ...F.SWING, market: "US", as_of: "2026-12-03 미국 거래일", indices: [], drops: [], pops: [] } : F.SWING),
     "GET /api/quant": F.QUANT,
+    "GET /api/buy-now": (req) => (new URL(req.url()).searchParams.get("market") === "US" ? F.BUY_NOW_US : F.BUY_NOW_KR),
+    "POST /api/buy-now/refresh": { started: true },
     "GET /api/gurus": SF.GURUS,
     "GET /api/gurus/stocks": SF.GURU_STOCKS,
     "GET /api/gurus/buffett": SF.GURU_DETAIL,
@@ -140,12 +142,12 @@ const text = (page) => page.locator("body").innerText();
 
 // ---------------- 테스트 ----------------
 async function run() {
-  await test("사이드바: 묶음 5개(종목 찾기 등) + 탭 · 미국 주간거래 상태, /search → 종목 찾기", {}, async (page) => {
+  await test("사이드바: 묶음 6개(매수 추천·종목 찾기 등) + 탭 · 미국 주간거래 상태, /search → 종목 찾기", {}, async (page) => {
     await page.goto(`${BASE}/search`);
     await page.waitForURL(/\/screener$/);
     await page.getByText("주간거래 중 (~18:00)").waitFor();
     const nav = await page.locator(".sidebar nav").innerText();
-    for (const t of ["대시보드", "AI 추천", "종목 찾기", "내 종목", "AI 모의투자·검증"]) expect(nav.includes(t), `사이드바에 '${t}' 없음: ${nav}`);
+    for (const t of ["대시보드", "AI 추천", "매수 추천", "종목 찾기", "내 종목", "AI 모의투자·검증"]) expect(nav.includes(t), `사이드바에 '${t}' 없음: ${nav}`);
     for (const t of ["퀀트 점수", "매집 탐지", "테마별 주식", "수급 동향", "경제캘린더"]) expect(!nav.includes(t), `사이드바에 '${t}' 가 남아 있음`);
     const tabs = await page.getByTestId("hub-tabs").innerText();
     for (const t of ["종목 검색", "퀀트 점수", "가치주", "매집 탐지", "수급", "투자 대가", "테마"]) expect(tabs.includes(t), `종목 찾기 탭에 '${t}' 없음`);
@@ -1763,8 +1765,51 @@ async function run() {
     expect(await page.getByTestId("leaked-banner").count() === 0, "유출 아닌데 경고가 보임");
   });
 
+  await test("매수 추천: AI 가 지금 사는 종목(검증) · 단기 AI 점수(참고용·과거 성적 경고) · 상태·적정가 · 확인 중 · 시장 전환 · 다시 판단", {}, async (page, api) => {
+    await page.goto(`${BASE}/buy-now`);
+    const picks = page.getByTestId("buy-picks");
+    await picks.getByTestId("buy-card").first().waitFor();
+    expect(await picks.getByTestId("buy-card").count() === 2, "국내 사는 종목 카드 수가 다름");
+    const pt = await picks.innerText();
+    expect(pt.includes("✓검증") && pt.includes("반반(장기)") && pt.includes("KODEX 200") && pt.includes("장기 순위 1위"), `사는 종목 구역: ${pt.slice(0, 300)}`);
+    expect(pt.includes("지금 매수") && pt.includes("적정가 대기") && pt.includes("확인 중"), "상태 배지·확인 중 표시 없음");
+    expect(pt.includes("장기 보유") && pt.includes("순위로 교체"), "장기 보유 종목에 손절·목표가 대신 안내가 없음");
+    expect(pt.includes("적정 매수가") && pt.includes("₩1,161,300"), `적정 매수가 표시: ${pt.slice(0, 600)}`);
+    const sh = await page.getByTestId("buy-short").innerText();
+    expect(sh.includes("참고용") && sh.includes("지수 보유보다 못했어요") && sh.includes("삼성전자") && sh.includes("쫓지 않음"), `단기 구역: ${sh.slice(0, 400)}`);
+    expect(sh.includes("손절 7% · 목표 15%"), "단기 규칙 설명 없음");
+    const base = await page.getByTestId("buy-base").innerText();
+    expect(base.includes("장중 판단") && base.includes("다음 판단"), `기준 줄: ${base}`);
+    expect((await text(page)).includes("옵션 만기"), "다음 거래일 이벤트 표시 없음");
+    await shot(page, "buy-now-kr");
+    await page.getByTestId("buy-refresh").click();
+    await page.waitForTimeout(300);
+    expect(api.calls.some((c) => c.key === "POST /api/buy-now/refresh" && c.query.includes("market=KR")), "다시 판단 요청이 안 감");
+    await page.getByTestId("buy-market-US").click();
+    await picks.getByText("SPDR S&P 500 ETF").waitFor();
+    const us = await picks.innerText();
+    expect(us.includes("지수 ETF 만") && us.includes("지수 ETF 보유"), `미국 안내: ${us.slice(0, 300)}`);
+    expect((await page.getByTestId("buy-base").innerText()).includes("종가 판단"), "미국 종가 판단 표시 없음");
+    expect((await page.getByTestId("buy-short").innerText()).includes("통과한 종목이 없어요"), "단기 목록 빈 안내 없음");
+    await page.reload();
+    await picks.getByText("SPDR S&P 500 ETF").waitFor({ timeout: 5000 });   // 고른 시장 기억
+  });
+  await test("매수 추천: 결과 없음 · 판단 실패 문구 · 휴대폰 390px 가로 스크롤 없음", { width: 390, height: 844, api: makeApi({
+    "GET /api/buy-now": { result: null, running: false, error: "일봉을 받은 종목이 없음 — 테스트", phase: "closed", interval_min: 10, next_at: null, can_refresh: true } }) }, async (page) => {
+    await page.goto(`${BASE}/buy-now`);
+    await page.getByTestId("buy-error").waitFor();
+    expect((await page.getByTestId("buy-error").innerText()).includes("일봉을 받은 종목이 없음"), "실패 사유 없음");
+    await noHScroll(page);
+  });
+  await test("매수 추천: 휴대폰 390px 카드 한 줄 · 가로 스크롤 없음", { width: 390, height: 844 }, async (page) => {
+    await page.goto(`${BASE}/buy-now`);
+    await page.getByTestId("buy-card").first().waitFor();
+    await noHScroll(page);
+    await shot(page, "m-buy-now");
+  });
+
   // 나머지 화면: 가짜 응답이 없으면 502 → 오류 문구만 보이고 화면이 깨지지 않아야 함 (밝은·어두운 모드)
-  const pages = ["/", "/mypage", "/recommendations", "/screener", "/themes", "/quant", "/gurus", "/value", "/flows", "/accumulation", "/watchlist", "/portfolio", "/paper", "/predictions", "/calendar"];
+  const pages = ["/", "/mypage", "/recommendations", "/buy-now", "/screener", "/themes", "/quant", "/gurus", "/value", "/flows", "/accumulation", "/watchlist", "/portfolio", "/paper", "/predictions", "/calendar"];
   for (const theme of ["light", "dark"]) {
     await test(`모든 화면 열기 — 오류로 멈추지 않음 (${theme})`, { theme }, async (page) => {
       for (const p of pages) {

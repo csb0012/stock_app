@@ -195,6 +195,12 @@ export const flowApi = {
   stock: (symbol: string) => api.get(`/flows/stock/${encodeURIComponent(symbol)}`),
 };
 
+// 매수 추천 (장중 AI 판단 — AI 모의투자·KIS 와 같은 함수)
+export const buyNowApi = {
+  get: (market: string) => api.get("/buy-now", { params: { market } }),
+  refresh: (market: string) => api.post("/buy-now/refresh", null, { params: { market } }),
+};
+
 // 예측 검증
 export const predictionApi = {
   review: (days = 90, market = "ALL", kind = "all", outcome = "all", limit = 200) =>

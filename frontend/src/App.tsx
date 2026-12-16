@@ -11,6 +11,7 @@ import ForgotPassword from "./pages/ForgotPassword";
 import MyPage from "./pages/MyPage";
 import Dashboard from "./pages/Dashboard";
 import Recommendations from "./pages/Recommendations";
+import BuyNow from "./pages/BuyNow";
 import Screener from "./pages/Screener";
 import Watchlist from "./pages/Watchlist";
 import Portfolio from "./pages/Portfolio";
@@ -57,6 +58,7 @@ export default function App() {
           <Route path="/mypage" element={<ProtectedRoute><MyPage /></ProtectedRoute>} />
           <Route path="/" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
           <Route path="/recommendations" element={<ProtectedRoute><Recommendations /></ProtectedRoute>} />
+          <Route path="/buy-now" element={<ProtectedRoute><BuyNow /></ProtectedRoute>} />
           <Route path="/screener" element={<ProtectedRoute><Screener /></ProtectedRoute>} />
           <Route path="/watchlist" element={<ProtectedRoute><Watchlist /></ProtectedRoute>} />
           <Route path="/portfolio" element={<ProtectedRoute><Portfolio /></ProtectedRoute>} />

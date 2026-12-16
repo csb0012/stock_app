@@ -108,8 +108,9 @@
   기본값으로 바꾸지 않음: 손절이 없어지고(KIS 자동 손절과 연결) 55%·40% 조건이 코드 상수라 사용자 결정이 필요 — PROGRESS.md 알려진 이슈.
 
 ### 지금 판단을 보는 곳 (로그인 토큰을 `X-Access-Token` 헤더로)
+- **매수 추천 화면 `/buy-now`** (2026-12-16, 누구나): 같은 `analyze_live` 를 장중 10분마다·장 마감 뒤 — 기본 운용 방식이 빈 계좌로 지금 사는 종목 + 단기 AI 점수 상위(참고용) + 적정 매수가 (`buy_now.py`)
 - 화면: `/kis`(관리자 — 판단 기록·주문·감사 로그·KIS 키 사용 기록) · `/paper`(AI 모의투자 판단 기록) · `/quant` · `/recommendations` · `/flows` · `/gurus`
-- API: `GET /api/kis/status?market=KR|US` (판단 기록·잔고·한도) · `GET /api/kis/orders?kind=all` · `GET /api/kis/log` · `GET /api/quant` · `GET /api/signals/status`
+- API: `GET /api/buy-now?market=KR|US` · `GET /api/kis/status?market=KR|US` (판단 기록·잔고·한도) · `GET /api/kis/orders?kind=all` · `GET /api/kis/log` · `GET /api/quant` · `GET /api/signals/status`
   · `GET /api/flows/overview` · `GET /api/paper/accounts/{id}` · `GET /api/predictions/review` (예측 적중률)
 
 ### AI 판단을 바꿀 때 지킬 것

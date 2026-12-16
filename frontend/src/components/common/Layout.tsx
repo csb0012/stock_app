@@ -6,14 +6,14 @@ import { marketApi, authApi } from "../../api/client";
 import ThemeToggle from "./ThemeToggle";
 import {
   LayoutDashboard, TrendingUp, Star,
-  LogOut, BarChart2, UserCircle, Menu, X, Bot, Crown, Landmark,
+  LogOut, BarChart2, UserCircle, Menu, X, Bot, Crown, Landmark, ShoppingCart,
 } from "lucide-react";
 import ChatWidget from "./ChatWidget";
 import Toaster from "./Toast";
 import HubTabs, { HUBS } from "./HubTabs";
 
-// 사이드바 = 묶음 5개 (2026-12-02 개편). 묶음 안 화면은 본문 위 탭(HubTabs) — 예전 주소(/quant 등)는 그대로 열림
-const ICONS: Record<string, any> = { market: LayoutDashboard, recs: TrendingUp, find: BarChart2, mine: Star, ai: Bot };
+// 사이드바 = 묶음 6개 (2026-12-02 개편, 2026-12-16 매수 추천 추가). 묶음 안 화면은 본문 위 탭(HubTabs) — 예전 주소(/quant 등)는 그대로 열림
+const ICONS: Record<string, any> = { market: LayoutDashboard, recs: TrendingUp, buy: ShoppingCart, find: BarChart2, mine: Star, ai: Bot };
 const navItems = HUBS.map((h) => ({ to: h.tabs[0].to, icon: ICONS[h.key], label: h.label, paths: h.tabs.map((t) => t.to) }));
 // 관리자만 보이는 메뉴 (일반 사용자 메뉴와 따로)
 const adminItems = [

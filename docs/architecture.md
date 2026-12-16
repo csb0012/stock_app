@@ -210,6 +210,12 @@ services/
                    실시간 계좌(사용자당 5개): 만들면 바로 판단(장중이면 바로 현재가 체결), loop() 1분마다 — 개장 1분 뒤 대기 주문 체결, 장중 5분마다 손절·목표,
                    장 마감 15분 뒤 판단(실패 시 30분 뒤 재시도, 같은 날 자동 판단 중복 안 함). 실시간 대상 = 후보 + 내 관심·투자종목 + (국내) 전 종목 퀀트·매집 상위 + 보유.
                    계좌별 asyncio 잠금으로 state 를 순서대로 고침. 오늘 미완성 봉은 판단에서 뺌(_closed_only)
+                   analyze_live 결과의 levels = 종목별 추천 매입가·목표가·손절가(analysis 가격대, 화면 '매수 추천'용 — 판단 점수엔 안 씀)
+  buy_now.py     — 매수 추천 (사용자 요청 2026-12-16 — 장중 AI 판단을 모의투자 밖으로): analyze_live 를 그대로 (user 0 · 빈 계좌) 장중 INTERVAL_MIN(10)분마다 intraday=True,
+                   장 마감 15분 뒤 종가로 하루 한 번 (loop, 서버 시작 3분 뒤부터, 판단 한 번 최대 TIMEOUT_SEC 5분). build() = picks(시장별 기본 운용 방식 — 국내 반반(장기)·미국 ETF —
+                   으로 빈 계좌가 지금 사는 종목, pe.decide) + short(단기 AI 점수 매수 조건 통과 상위 10, 참고용 — 과거 시뮬레이션이 지수보다 못함) ·
+                   entry_status(지금 매수 / 적정가 대기 / 쫓지 않음 +3%↑ / 지켜보기 −6%↓) · 장중은 두 번 연속 통과해야 confirmed · 손절·목표 = 그 방식의 규칙.
+                   AI 모의투자·KIS 판단엔 안 들어감 (같은 판단을 보여 주기만)
   swing.py       — 장중 급변 (표시 전용, 대시보드 SwingPanel, GET /api/market/swing?market=KR|US, 1분 SWR): 국내 = KIS 거래대금·등락률 순위 → 멀티시세 시가·고가·저가(get_kr_multi_ohlc)
                    + 지수 고가·저가(get_kr_index_ohlc), 미국 = Yahoo 일봉 마지막 날. 고점 대비 −4% 이하 급락 / 저점 대비 +4% 이상 급등, 반전 표시,
                    이유 후보 = 지수 동반(±1.5%)·테마 3종목 이상 동반·그 종목 오늘 뉴스 제목(앞 12종목). 거래대금 큰 순
@@ -251,6 +257,7 @@ api/routes/
   themes.py      — GET /themes (테마 전체, SWR 60초), GET /themes/{no} (테마 종목), POST /themes/refresh, GET /themes/status
   accumulation.py— GET /accumulation (?min_score, 후보·검증·스캔 상태), POST /accumulation/scan (전 종목 다시 계산),
                    GET /quant (?limit, 퀀트 점수 상위·요인 비중·검증·long·history_days + sources(과거 수급·재무 받는 중) — 전 종목 점수표는 응답에 안 실음)
+  buy_now.py     — GET /buy-now?market=KR|US (마지막 판단 결과·진행 중·오류·다음 판단 시각) · POST /buy-now/refresh (뒤에서 다시 판단, 진행 중·2분 안이면 409)
   signals.py     — 투자 대가: GET /gurus (목록·따라 사기 검증·수집 상태) · /gurus/stocks?sort=holders|buyers|sellers · /gurus/{key} (보유 전체·변화, 없으면 404) · POST /gurus/refresh.
                    가치주 찾기: GET /value/screens · /value/{KR|US}/{조건} (국내 재무 없으면 items [] + message, 미국 Yahoo 실패 502).
                    수급: GET /flows/overview (lists·daily(시장 합계)·status) · GET /flows/stock/{종목} (종목 1개 날짜별 수량·금액·쌍끌이 — 안 쌓인 종목은 KIS 에서 바로(collect_one), 실패 502, 국내 아니면 404). GET /signals/status
@@ -288,6 +295,7 @@ pages/             — Dashboard, Recommendations, Screener(종목탐색 = 검�
                      KisTrade(/kis, 관리자만 — KIS 모의투자: 🇰🇷 국내 / 🇺🇸 미국 탭(?market=US, 금액·시간 표시가 시장 따라 — 모듈 변수 MK, kisApiFor(market)) · 상태·긴급 정지/다시 시작·잔고·대조 경고·기준 맞추기·제안 선택 → 2단계 코드로 승인·거절·취소·설정·주문 기록·감사 로그.
                        ?order=번호 = 휴대폰 알림 링크 → 그 주문 스크롤·강조. 640px 이하(useNarrow)는 표 대신 카드·규칙/설정 접음·승인 줄 화면 아래 고정),
                      Setup2FA(/setup-2fa: 2단계 필수인데 안 켰을 때 — 등록하면 첫 화면, ProtectedRoute 와 403 X-Totp-Required 가 여기로 보냄),
+                     BuyNow(/buy-now 매수 추천: 국내/미국(localStorage buy-market) · AI 가 지금 사는 종목(✓검증) + 단기 AI 점수 상위(참고용) 카드 — 상태·적정 매수가·목표·손절·확인 중),
                      PaperTrading(/paper, AI 모의투자: 실시간 계좌 / 과거 시뮬레이션 탭(localStorage paper-tab) · 자산 곡선 SVG(AI vs 지수) · 거래 이유 · 판단 기록),
                      Predictions(예측 검증), Calendar,
                      Gurus(/gurus 투자 대가: 목록(추정 수익률 순)·대가 상세(비중·변화·전량 매도)·대가들이 산 종목·따라 사기 검증),

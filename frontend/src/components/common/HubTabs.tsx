@@ -1,6 +1,6 @@
 import { NavLink } from "react-router-dom";
 
-/** 사이드바 메뉴 묶음 (2026-12-02 개편 — 메뉴 14개 → 5개). 각 묶음 안의 화면은 위쪽 탭으로 오감.
+/** 사이드바 메뉴 묶음 (2026-12-02 개편 — 메뉴 14개 → 5개, 2026-12-16 '매수 추천' 추가). 각 묶음 안의 화면은 위쪽 탭으로 오감.
  *  note = 이 화면이 AI 판단에 어떻게 쓰이는지·과거 검증 결과 (docs/ai-decision.md '신호별 쓸모 확인') */
 export type HubTab = { to: string; label: string; tag?: "검증" | "참고용"; note: string };
 export type Hub = { key: string; label: string; tabs: HubTab[] };
@@ -12,6 +12,9 @@ export const HUBS: Hub[] = [
   ] },
   { key: "recs", label: "AI 추천", tabs: [
     { to: "/recommendations", label: "AI 추천", note: "" },
+  ] },
+  { key: "buy", label: "매수 추천", tabs: [
+    { to: "/buy-now", label: "매수 추천", note: "" },
   ] },
   { key: "find", label: "종목 찾기", tabs: [
     { to: "/screener", label: "종목 검색", note: "이름·코드로 찾기 · 거래량·등락률 순위" },
