@@ -10,8 +10,8 @@
     "start": "electron .",
     "test": "node --test test/lib.test.js",
     "test:app": "node test/app.e2e.js",
-    "dist": "electron-builder --win portable --x64",
-    "dist:setup": "electron-builder --win nsis --x64"
+    "dist": "electron-builder --config builder.config.js --win portable --x64",
+    "dist:setup": "electron-builder --config builder.config.js --win nsis --x64"
   },
   "devDependencies": {
     "electron": "33.4.11",

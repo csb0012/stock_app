@@ -1585,6 +1585,14 @@ pull 후 패키지 목록이 바뀌었을 때:
   `bash scripts/check.sh` 통과 (pytest 462, 화면 98/98, PC 앱 단위 9). AI 모의투자·KIS 판단 반영: 안 함 (PC 앱만). PC 앱: 1.0.1 — 사용자가 Windows 에서 `build-exe.bat` 로 다시 만들어 확인 필요.
   **실기기 미검증**: 이 수정으로 Windows 증상이 없어지는지
 
+### 2026-12-16 — PC 앱 1.0.1 빌드가 Windows 에서 아무것도 안 만들고 '완료' → 설정 파일 이름 변경
+- 사용자 제보: `build-exe.bat` 가 `electron-builder --win portable --x64` 뒤 아무 출력 없이 '완료', dist 폴더 없음
+- 원인: 1.0.1 에서 설정을 `desktop/electron-builder.js` 로 옮김 → Windows 는 현재 폴더의 '명령 이름.js'(PATHEXT 의 .JS)를 node_modules 의 진짜 명령보다 먼저 실행 →
+  exe 도구가 돌지 않음 (Linux 에선 재현 안 됨)
+- 고침: `builder.config.js` 로 이름 바꾸고 `npm run dist`·`dist:setup` 이 `--config builder.config.js` 로 읽음 · `build-exe.bat` 은 dist 에 exe 가 실제로 생겼을 때만 '완료' (아니면 오류)
+- 검증: 설정 읽힘·Linux 빌드(`--dir`) 확인, `bash scripts/check.sh` 통과 (pytest 471, 화면 101/101, PC 앱 단위 9). AI 모의투자·KIS 판단 반영: 안 함. PC 앱: 1.0.1 (아직 사용자가 만든 적 없음 — 그대로).
+  **실기기 미검증**: Windows 에서 `build-exe.bat` 로 1.0.1 이 만들어지는지·화면이 정상인지
+
 ### 2026-12-16 — 매수 추천 메뉴 (`/buy-now`): 장중 AI 판단을 모의투자 밖으로 — 지금 살 만한 종목 + 적정 매수가
 - 사용자 요청: "AI 주문 제안 장중 판단을 모의투자만 하지 말고 사이드바에 매수 추천으로 — 사면 좋을 적정가·지금 사면 좋을지, 모든 데이터로 최대한 확률 높게"
 - 판단은 새로 만들지 않고 AI 모의투자·KIS 와 **같은 `papertrade.analyze_live`** (모든 신호: 상승확률·퀀트·매집·가치·수급·대가·장기 순위·시장 상태·이벤트) —

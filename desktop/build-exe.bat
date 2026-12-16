@@ -21,6 +21,8 @@ echo [StockApp] Docker 로 만드는 중... (처음엔 몇 분)
 docker run --rm -e USE_WINE=1 -v "%cd%:/project" -v stockapp-desktop-modules:/project/node_modules -w /project electronuserland/builder:wine bash -c "npm install --no-audit --no-fund && npm test && npm run dist" || goto fail
 
 :ok
+rem 만든 exe 가 실제로 있는지 (도구가 조용히 끝나도 '완료'라고 하지 않게)
+dir /b "dist\StockApp-*-portable.exe" > nul 2>&1 || (echo [오류] dist 폴더에 exe 가 만들어지지 않았습니다. & goto fail)
 echo.
 echo 완료: desktop\dist 폴더의 StockApp-*-portable.exe 를 원하는 곳에 두고 실행하세요.
 start "" "%~dp0dist"
