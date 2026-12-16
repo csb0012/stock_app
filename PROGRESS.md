@@ -1585,6 +1585,13 @@ pull 후 패키지 목록이 바뀌었을 때:
   `bash scripts/check.sh` 통과 (pytest 462, 화면 98/98, PC 앱 단위 9). AI 모의투자·KIS 판단 반영: 안 함 (PC 앱만). PC 앱: 1.0.1 — 사용자가 Windows 에서 `build-exe.bat` 로 다시 만들어 확인 필요.
   **실기기 미검증**: 이 수정으로 Windows 증상이 없어지는지
 
+### 2026-12-16 — PC 앱 빌드: 회사 PC 에서 'Cannot create symbolic link' (winCodeSign) → 아이콘은 npm rcedit 로
+- 사용자 제보: `build-exe.bat` 가 winCodeSign-2.6.0.7z 압축 풀기에서 4번 실패 — 압축 안의 맥용 심볼릭 링크를 만들 권한(관리자·개발자 모드)이 없음
+- 고침: `signAndEditExecutable` 을 항상 끔(winCodeSign 안 받음) → `build/after-pack.js` 가 Windows·wine Docker 에선 Electron 공식 `rcedit`(npm 4.0.1, rcedit.exe 포함)로,
+  Linux 에선 resedit 로 아이콘·버전 정보. rcedit 가 실패해도 경고만 하고 exe 는 기본 아이콘으로 만듦
+- 검증: Linux 빌드(`--dir`, resedit) · `USE_WINE=1` 로 rcedit 경로 — 이 환경 wine 이 멈춰 rcedit 실패 → 경고 후 exe 생성·winCodeSign 안 받음 확인, `bash scripts/check.sh` 통과 (pytest 471, 화면 101/101, PC 앱 단위 9).
+  AI 모의투자·KIS 판단 반영: 안 함. PC 앱: 1.0.1 그대로. **실기기 미검증**: 회사 PC 에서 rcedit 로 아이콘이 들어간 exe 가 만들어지는지·화면 정상인지
+
 ### 2026-12-16 — PC 앱 1.0.1 빌드가 Windows 에서 아무것도 안 만들고 '완료' → 설정 파일 이름 변경
 - 사용자 제보: `build-exe.bat` 가 `electron-builder --win portable --x64` 뒤 아무 출력 없이 '완료', dist 폴더 없음
 - 원인: 1.0.1 에서 설정을 `desktop/electron-builder.js` 로 옮김 → Windows 는 현재 폴더의 '명령 이름.js'(PATHEXT 의 .JS)를 node_modules 의 진짜 명령보다 먼저 실행 →

@@ -1,15 +1,36 @@
-// electron-builder afterPack: exe 의 아이콘·버전 정보를 바꿈 (resedit — 순수 JS 라 Linux 에서 빌드해도 wine 이 필요 없음)
-// package.json build.win.signAndEditExecutable=false 로 electron-builder 의 rcedit(wine 필요)를 끄고 이걸로 대신한다.
+// electron-builder afterPack: exe 의 아이콘·버전 정보를 바꿈 (builder.config.js 가 signAndEditExecutable=false 로 electron-builder 자체 방식을 끔)
+// - Windows(또는 wine 되는 Docker, USE_WINE=1): Electron 공식 rcedit (npm 'rcedit' 에 rcedit.exe 가 들어 있음)
+//   electron-builder 자체 방식은 winCodeSign 압축을 푸는데, 그 안의 맥용 심볼릭 링크 때문에 관리자 권한·개발자 모드가 없으면 실패함
+//   (2026-12-16 사용자 회사 PC: 'Cannot create symbolic link'). 실패해도 exe 는 그대로 만들고 아이콘만 기본값 (경고)
+// - Linux(Claude Code 환경, wine 없음): resedit (순수 JS) — Windows 에서 켠 적은 없음 (docs/desktop.md 주의)
 "use strict";
 const fs = require("fs");
 const path = require("path");
 
 module.exports = async function afterPack(context) {
   if (context.electronPlatformName !== "win32") return;
-  const ResEdit = await import("resedit");
   const info = context.packager.appInfo;
   const exe = path.join(context.appOutDir, `${info.productFilename}.exe`);
   const ico = path.join(__dirname, "icon.ico");
+  if (process.platform === "win32" || process.env.USE_WINE === "1") {
+    try {
+      const rcedit = require("rcedit");
+      await rcedit(exe, {
+        icon: ico,
+        "file-version": info.version,
+        "product-version": info.version,
+        "version-string": {
+          ProductName: info.productName, FileDescription: info.productName, CompanyName: info.companyName || "StockApp",
+          LegalCopyright: info.copyright || "", OriginalFilename: `${info.productFilename}.exe`, InternalName: info.productFilename,
+        },
+      });
+      console.log(`  • 아이콘·버전 정보 넣음 (rcedit): ${path.basename(exe)} ${info.version}`);
+    } catch (e) {
+      console.warn(`  • [경고] 아이콘을 못 넣음 — exe 는 기본 아이콘으로 만듦: ${e.message || e}`);
+    }
+    return;
+  }
+  const ResEdit = await import("resedit");
 
   const exeObj = ResEdit.NtExecutable.from(fs.readFileSync(exe), { ignoreCert: true });
   const res = ResEdit.NtExecutableResource.from(exeObj);
@@ -50,5 +71,5 @@ module.exports = async function afterPack(context) {
 
   res.outputResource(exeObj);
   fs.writeFileSync(exe, Buffer.from(exeObj.generate()));
-  console.log(`  • 아이콘·버전 정보 넣음: ${path.basename(exe)} ${info.version}`);
+  console.log(`  • 아이콘·버전 정보 넣음 (resedit): ${path.basename(exe)} ${info.version}`);
 };
