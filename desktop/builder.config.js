@@ -22,7 +22,7 @@ module.exports = {
   },
   "afterPack": "./build/after-pack.js",   // 아이콘·버전 정보 — Windows 는 rcedit, Linux 는 resedit (after-pack.js)
   "win": {
-    "target": "portable",
+    "target": "dir",   // 폴더(win-unpacked) — 한 파일 portable 은 회사 PC 에서 화면이 깨졌음 (2026-12-16), npm run dist:portable 로는 만들 수 있음
     "icon": "build/icon.ico",
     "signAndEditExecutable": false   // electron-builder 자체 방식(winCodeSign)은 회사 PC 권한 문제로 실패 → after-pack.js
   },

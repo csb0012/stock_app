@@ -8,10 +8,10 @@
 
 ## 설치·사용
 
-1. `StockApp-<버전>-portable.exe` 를 원하는 폴더(예: `C:\claude\StockApp`)에 두고 더블클릭 — **설치 없이 바로 실행** (켤 때마다 몇 초 풀고 시작)
-   - 바탕화면 아이콘: 파일 오른쪽 클릭 → 추가 옵션 표시 → 보내기 → 바탕 화면에 바로 가기 만들기.
+1. 사용자 PC 에서 `desktop\build-exe.bat` 더블클릭 → 앱 폴더(`dist\win-unpacked`)를 만들어 `%LOCALAPPDATA%\Programs\StockApp` 에 복사하고 **바탕 화면에 StockApp 아이콘** (관리자 권한 필요 없음).
+   - 새 버전: 최신 코드를 받고(`git pull`) 같은 bat 을 다시 — 같은 자리에 덮어씀 (켜져 있으면 먼저 닫기). 설정은 `%APPDATA%\StockApp` 에 있어 그대로.
    - 서명하지 않은 exe 라 Windows 가 "Windows의 PC 보호" 창을 띄우면 **추가 정보 → 실행**.
-   - 설치형(시작 메뉴·바로 가기 자동, `StockApp-Setup-<버전>.exe`)은 Windows PC 에서 `npm run dist:setup` 으로만 만들 수 있음 (아래).
+   - 한 파일 portable(`npm run dist:portable`)·설치형(`npm run dist:setup`, Windows PC 에서만)도 만들 수 있지만, **portable 은 회사 PC 에서 화면 CSS 가 글자로 보였음** (아래 주의).
 2. 처음 켜면 **어느 서버에 연결할까요?** → 클라우드 주소(예: `mystock.duckdns.org`)를 넣고 **연결**, 또는 **이 PC 에서 켠 앱** 버튼.
    - 인터넷 주소는 `https` 만 받는다 (http 면 접속 비밀번호가 그대로 보임). `http` 는 이 PC(localhost·127.0.0.1)만.
 3. 클라우드면 **접속 비밀번호** 창 (서버 설치 때 정한 Caddy 비밀번호 — 앱 로그인과 다름). '이 PC 에 기억' 을 켜면 Windows 암호화(DPAPI)로 저장.
@@ -37,17 +37,17 @@
 | `desktop/build/` | 아이콘(`icon.png`·`icon.ico`), `after-pack.js` — Windows(또는 wine 되는 Docker `USE_WINE=1`)에서 만들면 Electron 공식 rcedit(npm `rcedit`, 실패해도 경고만 하고 기본 아이콘으로 exe 를 만듦), Linux 에서 만들면 resedit (Windows 실행 미확인) |
 | `desktop/test/lib.test.js` | 단위 테스트 (`npm test`, node 만 — `scripts/check.sh` 5단계) |
 | `desktop/test/app.e2e.js` | 실제 Electron 을 띄워 흐름 시험 (`npm run test:app`, Playwright · Linux 는 `xvfb-run`) — 가짜 서버(Caddy basic auth 흉내)로 연결 설정 → 비밀번호 틀림/맞음/기억 → 링크 → 서버 꺼짐 → 다시 켜기 → 취소 |
-| `desktop/build-exe.bat` | Windows 에서 exe 만들기 — Node 있으면 그대로, 없으면 Docker(node:22) |
+| `desktop/build-exe.bat` | Windows 에서 앱 만들기 + `%LOCALAPPDATA%\Programs\StockApp` 복사 + 바탕 화면 바로 가기 — Node 있으면 그대로, 없으면 Docker(`electronuserland/builder:wine`). 앱이 실제로 생겼을 때만 '완료' |
 
 ## exe 만들기
 
-- 기본 = **포터블** (`npm run dist` → `desktop/dist/StockApp-<버전>-portable.exe`, 약 75MB). 이 저장소의 Claude Code 환경(Linux)에서도 wine 없이 만들어짐.
+- 기본 = **폴더** (`npm run dist` → `desktop/dist/win-unpacked/StockApp.exe` + 파일들, 2026-12-16 부터). 이 저장소의 Claude Code 환경(Linux)에서도 wine 없이 만들어짐.
   exe 아이콘·버전 정보: `build/after-pack.js` — Windows 에서 만들면 공식 rcedit(npm), Linux 에서 만들면 resedit.
-  **주의 (2026-12-16)**: Linux 에서 resedit 로 만든 1.0.0 을 Windows 에서 켜니 화면·개발자 도구의 CSS 가 글자로 보임(브라우저 기본 화면 규칙을 못 읽는 증상) →
-  Windows 에서 rcedit 로 만든 exe 로 바꿔 확인 중. 확인 전엔 Linux 에서 만든 exe 를 사용자에게 주지 않는다.
-- 설치형 = `npm run dist:setup` (NSIS, 제거 프로그램 포함) — **Windows PC 에서만**. Linux 에선 제거 프로그램을 만드는 데 32비트 wine 이 필요한데,
-  이 클라우드 환경의 wine 은 바로 멈춤(2026-12-16 확인)이라 못 만듦.
-- Windows PC: `desktop\build-exe.bat` 더블클릭 → 포터블 exe, `desktop\dist` 폴더가 열림 (Node 있으면 그대로, 없으면 Docker `electronuserland/builder:wine` + `USE_WINE=1` 로 rcedit)
+- **주의 (2026-12-16 사용자 회사 PC)**: 1.0.0 (Windows 에서 만듦, 아이콘은 resedit, **portable**) 을 켜니 화면·개발자 도구의 CSS 가 글자로 보임(브라우저 기본 화면 규칙을 못 읽는 증상).
+  1.0.1 (Windows 에서 만듦, 아이콘은 rcedit) 의 **`win-unpacked\StockApp.exe` 는 정상** → 기본을 폴더로. portable(켤 때마다 %TEMP% 에 풀어서 실행)과 resedit 중 어느 쪽 탓인지는 가리지 않음.
+  Linux 에서 resedit 로 만든 앱은 Windows 에서 켠 적이 없으니 사용자에게 주지 않는다 (Windows 에서 `build-exe.bat` 로 만들게 안내).
+- portable = `npm run dist:portable` · 설치형 = `npm run dist:setup` (NSIS, 제거 프로그램 포함) — 설치형은 **Windows PC 에서만** (Linux 는 32비트 wine 필요, 이 클라우드 환경 wine 은 멈춤).
+- Windows PC: `desktop\build-exe.bat` 더블클릭 (Node 있으면 그대로, 없으면 Docker `electronuserland/builder:wine` + `USE_WINE=1` 로 rcedit)
 - 결과 exe 는 git 에 올리지 않는다 (`desktop/.gitignore`). 사용자에게는 파일로 전달.
 - 버전: `desktop/package.json` 의 `version` — `desktop/` 를 고쳐 새 exe 를 만들 때 올린다 (설정은 %APPDATA% 에 있어 exe 를 바꿔도 유지).
 
@@ -58,4 +58,4 @@
   - 새 창으로 여는 링크·`window.open`·파일 내려받기 방식, 사이트 밖으로 나가는 이동(외부 로그인 등)
   - 로그인 토큰 헤더·Caddy 접속 비밀번호(basic auth)·CSP·HTTPS 설정 (`deploy/Caddyfile`)
   - 이 PC 실행 주소·포트(5173) — 바뀌면 `desktop/lib.js` 의 `LOCAL_URL` 도
-- `desktop/` 를 고쳤으면: 단위·흐름 테스트 → `version` 올림 → `npm run dist` → 새 portable exe 를 사용자에게 전달 (같은 자리에 덮어쓰면 설정 유지) → PROGRESS 기록.
+- `desktop/` 를 고쳤으면: 단위·흐름 테스트 → `version` 올림 → push → 사용자가 `git pull` 후 `desktop\build-exe.bat` 로 다시 만듦 (같은 자리에 덮어써 설정 유지) → PROGRESS 기록.

@@ -17,8 +17,8 @@
 
 클라우드 서버를 켜 두면 PC 에서는 `start.bat`·`start-docker.bat` 를 켜지 않고 브라우저로 접속만 한다 (같은 KIS 키 동시 사용 → 호출 제한·DB 갈라짐).
 
-PC 앱(exe, 2026-12-16~): `StockApp-<버전>-portable.exe` 더블클릭 → 클라우드 주소 또는 '이 PC 에서 켠 앱'(localhost:5173) 연결 — 브라우저 대신 쓰는 창 ([docs/desktop.md](docs/desktop.md)).
-exe 다시 만들기: `desktop\build-exe.bat` (Windows) / `cd desktop && npm run dist` (Linux). PC 앱 시험: `cd desktop && npm test && xvfb-run -a npm run test:app`
+PC 앱(exe, 2026-12-16~): `desktop\build-exe.bat` 로 만들면 바탕 화면 StockApp 아이콘 → 클라우드 주소 또는 '이 PC 에서 켠 앱'(localhost:5173) 연결 — 브라우저 대신 쓰는 창 ([docs/desktop.md](docs/desktop.md)).
+앱 다시 만들기: `git pull` 후 `desktop\build-exe.bat` (Windows — 같은 자리에 덮어씀). PC 앱 시험: `cd desktop && npm test && xvfb-run -a npm run test:app`
 
 세 방법 모두 `.env`·`stock_app.db`·`.secret_key` 위치는 **`C:\claude\stock_app\backend\`** 로 같다.
 
@@ -1585,6 +1585,14 @@ pull 후 패키지 목록이 바뀌었을 때:
   `bash scripts/check.sh` 통과 (pytest 462, 화면 98/98, PC 앱 단위 9). AI 모의투자·KIS 판단 반영: 안 함 (PC 앱만). PC 앱: 1.0.1 — 사용자가 Windows 에서 `build-exe.bat` 로 다시 만들어 확인 필요.
   **실기기 미검증**: 이 수정으로 Windows 증상이 없어지는지
 
+### 2026-12-16 — PC 앱: 폴더 방식이 정상 → 기본을 폴더로 + build-exe.bat 가 복사·바탕 화면 아이콘
+- 사용자 확인: 1.0.1 (회사 PC 에서 rcedit 로 만듦) 의 `dist\win-unpacked\StockApp.exe` 는 **화면 정상** (1.0.0 portable 은 CSS 가 글자로 보였음)
+- 바꿈: `npm run dist` = 폴더(`--win dir`), portable 은 `dist:portable` 로. `build-exe.bat` 가 만든 뒤 `%LOCALAPPDATA%\Programs\StockApp` 로 복사(robocopy /MIR, 관리자 권한 없이)
+  + 바탕 화면 바로 가기(PowerShell WScript.Shell, OneDrive 바탕 화면도 GetFolderPath) · StockApp.exe 가 실제로 생겼을 때만 '완료'
+- docs/desktop.md·CLAUDE.md 를 폴더 방식으로 + 1.0.0 이 Linux 가 아니라 사용자 PC 에서 만든 것(아이콘 resedit + portable)이라고 바로잡음 — portable·resedit 중 원인은 가리지 않음
+- 검증: Linux 폴더 빌드 확인, `bash scripts/check.sh` 통과 (pytest 471, 화면 101/101, PC 앱 단위 9). AI 모의투자·KIS 판단 반영: 안 함. PC 앱: 1.0.1 그대로 (코드 같음 — 만드는 방식만).
+  **실기기 미검증**: bat 의 복사·바탕 화면 바로 가기 (이 환경에 Windows 없음)
+
 ### 2026-12-16 — PC 앱 빌드: 회사 PC 에서 'Cannot create symbolic link' (winCodeSign) → 아이콘은 npm rcedit 로
 - 사용자 제보: `build-exe.bat` 가 winCodeSign-2.6.0.7z 압축 풀기에서 4번 실패 — 압축 안의 맥용 심볼릭 링크를 만들 권한(관리자·개발자 모드)이 없음
 - 고침: `signAndEditExecutable` 을 항상 끔(winCodeSign 안 받음) → `build/after-pack.js` 가 Windows·wine Docker 에선 Electron 공식 `rcedit`(npm 4.0.1, rcedit.exe 포함)로,
@@ -1622,7 +1630,7 @@ pull 후 패키지 목록이 바뀌었을 때:
 
 ## 알려진 이슈 / 확인 필요
 - [ ] **매수 추천(`/buy-now`) 실서버 미검증 (2026-12-16)** — 실제 KIS 시세로 장중·종가 판단 결과가 나오는지. 판단은 KIS 장중 판단과 따로 10분마다 돌아 KIS 호출이 조금 늘어남(멀티종목 시세 1~2번, 지난 일봉은 하루 한 번 캐시)
-- [ ] **PC 앱 1.0.0 Windows 에서 CSS 가 글자로 보임 (2026-12-16)** → 1.0.1(Windows 빌드는 공식 rcedit)로 확인 중. 안 되면 `desktop\dist\win-unpacked\StockApp.exe` 로도 켜 보고 결과 비교
+- [x] ~~**PC 앱 1.0.0 Windows 에서 CSS 가 글자로 보임 (2026-12-16)**~~ → 1.0.1 폴더(`win-unpacked`, rcedit) 는 정상 (사용자 확인) — 기본을 폴더로. portable 은 미확인
 - [ ] **PC 앱(exe) 1.0.0 실제 Windows 미검증 (2026-12-16)** — 이 환경(Linux)에서 Electron 흐름은 시험했지만 Windows 에서 portable exe 실행은 못 해 봄. 처음 실행 때 "Windows의 PC 보호" → 추가 정보 → 실행, 접속 비밀번호 '기억'(DPAPI)이 다시 켜도 유지되는지 확인. 설치형은 Windows 에서 `npm run dist:setup` 으로만
 - [ ] **장기 AI 실서버 미검증 (2026-12-02)** — 국내 전 종목 장기 순위(`longpick.kr_table`, kr_daily.pkl 약 3년 일봉)와 KIS 주문은 가짜 데이터·과거 시뮬레이션으로만 확인.
   국내 기본이 반반(장기)라 다음 판단부터 순위 상위 10종목을 1회 한도씩 사고, 20위 밖이면 팖 (예전 반반 AI 종목도 20위 밖이면 정리). 실제 순위는 `GET /api/kis/status` 판단 기록의 매수 사유로 확인.

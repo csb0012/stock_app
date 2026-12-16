@@ -19,7 +19,7 @@ PC마다 아래 방법 중 **하나만** 쓴다 (섞으면 헷갈림). 모든 �
 
 두 방법을 같은 PC에서 동시에 켜면 포트(8000, 5173) 충돌.
 
-**PC 앱 (exe)**: `StockApp-<버전>-portable.exe` 실행(설치 없음) → 클라우드 주소 또는 이 PC 에서 켠 앱(`http://localhost:5173`)에 연결. 화면·기능은 서버에서 받아 오므로 서버만 업데이트하면 exe 는 그대로 (`docs/desktop.md`).
+**PC 앱 (exe)**: `desktop\build-exe.bat` 로 만들면 바탕 화면에 StockApp 아이콘 (앱 폴더 `%LOCALAPPDATA%\Programs\StockApp`) → 클라우드 주소 또는 이 PC 에서 켠 앱(`http://localhost:5173`)에 연결. 화면·기능은 서버에서 받아 오므로 서버만 업데이트하면 exe 는 그대로 (`docs/desktop.md`).
 
 **최신 코드 받기 (공통, 실행 전):**
 ```powershell
@@ -125,7 +125,7 @@ npm run dev
    (테스트 도구는 `backend/requirements-dev.txt`(pytest) — 앱 실행용 requirements.txt 에는 넣지 않는다)
 5. **PC 앱(exe) 도 같이** (사용자 요청 2026-12-16): 화면·API 만 고쳤으면 exe 는 다시 만들 필요 없음 (서버에서 받아 옴).
    새 창 링크·`window.open`·파일 내려받기·사이트 밖 이동·로그인 헤더·Caddy 접속 비밀번호·CSP·이 PC 포트를 바꿨거나 `desktop/` 를 고쳤으면
-   `cd desktop && npm test && xvfb-run -a npm run test:app` 로 확인하고, `desktop/` 를 고쳤으면 `version` 을 올려 `npm run dist` 로 새 exe 를 만들어 사용자에게 전달 (`docs/desktop.md`).
+   `cd desktop && npm test && xvfb-run -a npm run test:app` 로 확인하고, `desktop/` 를 고쳤으면 `version` 을 올리고 사용자가 `git pull` 후 `desktop\build-exe.bat` 로 다시 만들게 안내 (`docs/desktop.md` — Linux 에서 만든 exe 는 Windows 에서 확인 안 됨).
    PROGRESS `검증:` 줄에 "PC 앱: 다시 만들 필요 없음 / 확인함 / 새 exe 버전" 을 적는다.
 6. **문서만 바꾼 경우**: 문서에 적은 파일 경로·명령어·API 경로·설정값이 실제 코드와 같은지 확인.
 7. **기록**: PROGRESS.md 작업 이력에 `검증:` 줄로 무엇을 어떻게 테스트했는지 적는다 (테스트 개수 포함). 실제 KIS·외부 API 로 확인하지 못한 부분은 **"실서버 미검증"** 으로 분명히 적고 "알려진 이슈"에 남긴다 (사용자가 pull 후 그 부분을 확인할 수 있게).
