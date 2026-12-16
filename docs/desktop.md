@@ -33,7 +33,8 @@
 | `desktop/lib.js` | Electron 없는 순수 함수 (주소 정리·같은 사이트·밖 링크·안내 화면 판별·오류 문구·설정 읽기/저장·창 위치) — 단위 테스트 대상 |
 | `desktop/preload.js` | 안내 화면(`file://`)에만 `window.desktop`(주소 저장·다시 시도·로그인 결과) 노출. 서버 화면에는 아무것도 안 붙임 |
 | `desktop/pages/` | 연결 설정 · 연결 실패 · 접속 비밀번호 화면 (CSP `script-src 'self'`, 색은 웹앱 index.css 와 같은 값, 밝은/어두운 모드) |
-| `desktop/build/` | 아이콘(`icon.png`·`icon.ico`), `after-pack.js` (exe 아이콘·버전 정보를 resedit 로 넣음 — wine 없이 Linux 에서도 빌드) |
+| `desktop/electron-builder.js` | exe 만들기 설정 (이름이 꼭 `electron-builder.js` — 다른 이름이면 안 읽힘). Windows(또는 wine 되는 Docker, `USE_WINE=1`)는 공식 rcedit 로 아이콘·버전 정보, Linux 만 `after-pack.js` |
+| `desktop/build/` | 아이콘(`icon.png`·`icon.ico`), `after-pack.js` (Linux 에서 만들 때만 — resedit 로 exe 아이콘·버전 정보. Windows 실행은 미확인이라 Windows 빌드에선 안 씀) |
 | `desktop/test/lib.test.js` | 단위 테스트 (`npm test`, node 만 — `scripts/check.sh` 5단계) |
 | `desktop/test/app.e2e.js` | 실제 Electron 을 띄워 흐름 시험 (`npm run test:app`, Playwright · Linux 는 `xvfb-run`) — 가짜 서버(Caddy basic auth 흉내)로 연결 설정 → 비밀번호 틀림/맞음/기억 → 링크 → 서버 꺼짐 → 다시 켜기 → 취소 |
 | `desktop/build-exe.bat` | Windows 에서 exe 만들기 — Node 있으면 그대로, 없으면 Docker(node:22) |
@@ -41,10 +42,12 @@
 ## exe 만들기
 
 - 기본 = **포터블** (`npm run dist` → `desktop/dist/StockApp-<버전>-portable.exe`, 약 75MB). 이 저장소의 Claude Code 환경(Linux)에서도 wine 없이 만들어짐.
-  exe 아이콘·버전 정보는 `build/after-pack.js`(resedit)가 넣음.
+  exe 아이콘·버전 정보: Windows 에서 만들면 공식 rcedit, Linux 에서 만들면 `build/after-pack.js`(resedit).
+  **주의 (2026-12-16)**: Linux 에서 resedit 로 만든 1.0.0 을 Windows 에서 켜니 화면·개발자 도구의 CSS 가 글자로 보임(브라우저 기본 화면 규칙을 못 읽는 증상) →
+  Windows 에서 rcedit 로 만든 exe 로 바꿔 확인 중. 확인 전엔 Linux 에서 만든 exe 를 사용자에게 주지 않는다.
 - 설치형 = `npm run dist:setup` (NSIS, 제거 프로그램 포함) — **Windows PC 에서만**. Linux 에선 제거 프로그램을 만드는 데 32비트 wine 이 필요한데,
   이 클라우드 환경의 wine 은 바로 멈춤(2026-12-16 확인)이라 못 만듦.
-- Windows PC: `desktop\build-exe.bat` 더블클릭 → 포터블 exe, `desktop\dist` 폴더가 열림 (Node 있으면 그대로, 없으면 Docker node:22)
+- Windows PC: `desktop\build-exe.bat` 더블클릭 → 포터블 exe, `desktop\dist` 폴더가 열림 (Node 있으면 그대로, 없으면 Docker `electronuserland/builder:wine` + `USE_WINE=1` 로 rcedit)
 - 결과 exe 는 git 에 올리지 않는다 (`desktop/.gitignore`). 사용자에게는 파일로 전달.
 - 버전: `desktop/package.json` 의 `version` — `desktop/` 를 고쳐 새 exe 를 만들 때 올린다 (설정은 %APPDATA% 에 있어 exe 를 바꿔도 유지).
 

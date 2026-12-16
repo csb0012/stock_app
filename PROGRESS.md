@@ -1574,7 +1574,19 @@ pull 후 패키지 목록이 바뀌었을 때:
   AI 모의투자·KIS 판단 반영: 안 함 (판단 로직 변화 없음 — 화면을 여는 창). PC 앱: 새 exe 1.0.0.
   **실기기 미검증**: 실제 Windows 에서 exe 실행(SmartScreen 경고·DPAPI 저장·작업 표시줄 아이콘)은 사용자가 확인
 
+### 2026-12-16 — PC 앱 1.0.1: Windows 에서 화면 CSS 가 글자로 보이는 문제 → Windows 빌드는 공식 rcedit
+- 사용자 제보: PC 앱(1.0.0, 사용자 PC 에서 `build-exe.bat` 로 만듦)으로 이 PC 앱(localhost:5173)을 여니 화면 위에 CSS 코드가 글자로 찍히고 레이아웃이 깨짐.
+  크롬은 정상, Docker 화면 서버를 `-V` 로 다시 만들어도 같음, **PC 앱의 개발자 도구까지 같은 증상** → 서버가 아니라 exe 안 브라우저가 기본 화면 규칙(UA 스타일)을 못 읽는 것으로 보임
+- 의심: exe 아이콘을 넣는 `build/after-pack.js`(resedit — Linux 에서 wine 없이 만들려고 붙인 단계, Windows 실행은 한 번도 확인 안 함)가 exe 를 다시 써서 구조가 바뀜
+  (원본 electron.exe 와 비교: `.rsrc` 크기 변경으로 `.reloc` 위치가 0xb706000 → 0xb703000 으로 옮겨짐). 확정은 아님 (이 환경 wine 이 멈춰 Windows 실행 불가)
+- 바꿈: 설정을 `desktop/electron-builder.js` 로 옮김 — Windows(또는 Docker `electronuserland/builder:wine` + `USE_WINE=1`)에서 만들면 Electron 공식 rcedit, Linux 에서만 resedit.
+  `build-exe.bat` 의 Docker 경로도 wine 이미지로. 버전 1.0.1
+- 검증: PC 앱 단위 9 · 실제 Electron 흐름 10 통과, 설정 파일 읽힘·Linux 빌드 확인(`--dir`), 개발용 화면 서버(vite 5173)를 PC 앱으로 열어 이 환경에선 정상 화면 확인(재현 안 됨).
+  `bash scripts/check.sh` 통과 (pytest 462, 화면 98/98, PC 앱 단위 9). AI 모의투자·KIS 판단 반영: 안 함 (PC 앱만). PC 앱: 1.0.1 — 사용자가 Windows 에서 `build-exe.bat` 로 다시 만들어 확인 필요.
+  **실기기 미검증**: 이 수정으로 Windows 증상이 없어지는지
+
 ## 알려진 이슈 / 확인 필요
+- [ ] **PC 앱 1.0.0 Windows 에서 CSS 가 글자로 보임 (2026-12-16)** → 1.0.1(Windows 빌드는 공식 rcedit)로 확인 중. 안 되면 `desktop\dist\win-unpacked\StockApp.exe` 로도 켜 보고 결과 비교
 - [ ] **PC 앱(exe) 1.0.0 실제 Windows 미검증 (2026-12-16)** — 이 환경(Linux)에서 Electron 흐름은 시험했지만 Windows 에서 portable exe 실행은 못 해 봄. 처음 실행 때 "Windows의 PC 보호" → 추가 정보 → 실행, 접속 비밀번호 '기억'(DPAPI)이 다시 켜도 유지되는지 확인. 설치형은 Windows 에서 `npm run dist:setup` 으로만
 - [ ] **장기 AI 실서버 미검증 (2026-12-02)** — 국내 전 종목 장기 순위(`longpick.kr_table`, kr_daily.pkl 약 3년 일봉)와 KIS 주문은 가짜 데이터·과거 시뮬레이션으로만 확인.
   국내 기본이 반반(장기)라 다음 판단부터 순위 상위 10종목을 1회 한도씩 사고, 20위 밖이면 팖 (예전 반반 AI 종목도 20위 밖이면 정리). 실제 순위는 `GET /api/kis/status` 판단 기록의 매수 사유로 확인.

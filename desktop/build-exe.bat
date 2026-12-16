@@ -18,7 +18,7 @@ if errorlevel 1 (
   goto fail
 )
 echo [StockApp] Docker 로 만드는 중... (처음엔 몇 분)
-docker run --rm -v "%cd%:/project" -v stockapp-desktop-modules:/project/node_modules -w /project node:22 bash -c "npm install --no-audit --no-fund && npm test && npm run dist" || goto fail
+docker run --rm -e USE_WINE=1 -v "%cd%:/project" -v stockapp-desktop-modules:/project/node_modules -w /project electronuserland/builder:wine bash -c "npm install --no-audit --no-fund && npm test && npm run dist" || goto fail
 
 :ok
 echo.

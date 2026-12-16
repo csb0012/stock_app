@@ -1,7 +1,7 @@
 {
   "name": "stock-app-desktop",
   "productName": "StockApp",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "StockApp PC 앱 (서버 주소 연결형)",
   "author": "StockApp",
   "private": true,
@@ -17,41 +17,5 @@
     "electron": "33.4.11",
     "electron-builder": "25.1.8",
     "resedit": "2.0.3"
-  },
-  "build": {
-    "appId": "com.stockapp.desktop",
-    "productName": "StockApp",
-    "copyright": "개인용",
-    "files": [
-      "main.js",
-      "lib.js",
-      "preload.js",
-      "pages/**",
-      "build/icon.png"
-    ],
-    "directories": {
-      "output": "dist",
-      "buildResources": "build"
-    },
-    "afterPack": "./build/after-pack.js",
-    "win": {
-      "target": "portable",
-      "icon": "build/icon.ico",
-      "signAndEditExecutable": false
-    },
-    "nsis": {
-      "oneClick": true,
-      "perMachine": false,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "StockApp",
-      "installerIcon": "build/icon.ico",
-      "uninstallerIcon": "build/icon.ico",
-      "uninstallDisplayName": "StockApp",
-      "artifactName": "StockApp-Setup-${version}.exe"
-    },
-    "portable": {
-      "artifactName": "StockApp-${version}-portable.exe"
-    }
   }
 }
