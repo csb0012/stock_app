@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>접속 비밀번호</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="dialog">
+<main class="card small">
+  <h1>접속 비밀번호</h1>
+  <p id="desc">서버 설치 때 정한 접속 비밀번호예요 (앱 로그인과 다름).</p>
+  <form id="form">
+    <label for="user">아이디</label>
+    <input id="user" type="text" autocomplete="username" spellcheck="false">
+    <label for="pass">비밀번호</label>
+    <input id="pass" type="password" autocomplete="current-password">
+    <label class="check" id="rememberRow"><input type="checkbox" id="remember" checked> 이 PC 에 기억 (Windows 암호화로 저장)</label>
+    <p class="err" id="err" role="alert"></p>
+    <div class="row">
+      <button class="primary" type="submit">확인</button>
+      <button type="button" id="cancel">취소</button>
+    </div>
+  </form>
+</main>
+<script src="login.js"></script>
+</body>
+</html>

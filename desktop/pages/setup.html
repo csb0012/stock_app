@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StockApp 연결 설정</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="card">
+  <div class="brand"><img src="../build/icon.png" alt=""><b>StockApp</b></div>
+  <h1>어느 서버에 연결할까요?</h1>
+  <p>이 앱은 주식 앱 화면을 여는 창이에요. 화면과 기능은 서버에서 받아 오므로, 서버를 업데이트하면 앱을 다시 설치하지 않아도 바로 바뀌어요.</p>
+
+  <form id="form">
+    <label for="url">클라우드 서버 주소</label>
+    <input id="url" type="text" placeholder="예: mystock.duckdns.org" autocomplete="off" spellcheck="false">
+    <p class="err" id="err" role="alert"></p>
+    <div class="row"><button class="primary" type="submit" id="go">연결</button></div>
+  </form>
+
+  <div class="or">또는</div>
+  <div id="presets"></div>
+
+  <p class="foot" id="foot"></p>
+</main>
+<script src="setup.js"></script>
+</body>
+</html>

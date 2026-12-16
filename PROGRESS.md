@@ -17,6 +17,9 @@
 
 클라우드 서버를 켜 두면 PC 에서는 `start.bat`·`start-docker.bat` 를 켜지 않고 브라우저로 접속만 한다 (같은 KIS 키 동시 사용 → 호출 제한·DB 갈라짐).
 
+PC 앱(exe, 2026-12-16~): `StockApp-<버전>-portable.exe` 더블클릭 → 클라우드 주소 또는 '이 PC 에서 켠 앱'(localhost:5173) 연결 — 브라우저 대신 쓰는 창 ([docs/desktop.md](docs/desktop.md)).
+exe 다시 만들기: `desktop\build-exe.bat` (Windows) / `cd desktop && npm run dist` (Linux). PC 앱 시험: `cd desktop && npm test && xvfb-run -a npm run test:app`
+
 세 방법 모두 `.env`·`stock_app.db`·`.secret_key` 위치는 **`C:\claude\stock_app\backend\`** 로 같다.
 
 ### 최신 코드 받기 (공통, 작업 전 필수 — 클라우드 서버는 `bash deploy/update.sh` 가 pull 까지 함)
@@ -1551,7 +1554,28 @@ pull 후 패키지 목록이 바뀌었을 때:
   고치기 전 스크립트는 같은 상황에서 사용자와 같은 'Input/output error' 로 중단. `bash -n` 문법, `bash scripts/check.sh` 통과 (pytest 381, 화면 90/90).
   AI 모의투자·KIS 판단 반영: 안 함 (서버 만들기 스크립트). **실서버 미검증**: 실제 Oracle·PC Docker 에서는 사용자가 다시 실행해 확인
 
+### 2026-12-16 — PC 앱(exe): Electron '주소 연결형' (`desktop/`)
+- 사용자 요청: "컴퓨터 앱으로 쓸 수 있게 exe 로, 지금까지 작업한 것들 + 앞으로 작업할 때 exe 도 같이" → 방식은 사용자가 '주소 연결형' 선택
+  (exe 는 창만, 화면·기능은 서버에서 → 서버를 업데이트하면 exe 를 다시 설치하지 않아도 새 기능이 바로 보임. 파이썬·DB·KIS 키는 exe 에 없음 — 클라우드와 KIS 키 충돌 없음)
+- `desktop/main.js`: 창(위치·최대화 기억, 한 개만 실행) · 한국어 메뉴(홈·새로고침·뒤로/앞으로·서버 주소 바꾸기·저장된 접속 비밀번호 지우기·확대·개발자 도구·버전) ·
+  접속 비밀번호(Caddy basic auth → 비밀번호 창, '기억'은 Windows DPAPI(safeStorage)로만 저장, 서버에서 바뀌면 저장값 지우고 다시 물음, 취소하면 안내 화면) ·
+  창 안 이동은 연결한 서버·앱 안내 화면만, 밖 링크(뉴스 원문 등)는 기본 브라우저(http(s)만 — file:·다른 프로그램 주소 무시) · 연결 실패 → 이유·할 일·다시 시도/주소 바꾸기 화면
+- `lib.js`(순수 함수 — 주소 정리: 도메인만 적으면 https, 인터넷 http 거부(비밀번호 노출), 이 PC 만 http) · `preload.js`(안내 화면 file:// 에만 window.desktop) · `pages/`(연결 설정·실패·비밀번호, CSP self)
+- exe = **포터블** `StockApp-1.0.0-portable.exe` (약 74MB, 설치 없이 실행). 아이콘·버전 정보는 `build/after-pack.js`(resedit, wine 불필요).
+  설치형(NSIS)은 제거 프로그램 생성에 32비트 wine 이 필요한데 이 환경 wine 이 바로 멈춰(메모리 오류) 못 만듦 → Windows PC 에서 `npm run dist:setup`
+- 앞으로: CLAUDE.md '테스트 후 반영 규칙' 5번 + `docs/desktop.md` — 화면·API 만 고치면 exe 다시 만들 필요 없음, 링크·내려받기·로그인 헤더·Caddy·CSP·포트·desktop/ 를 바꾸면 PC 앱 시험,
+  `desktop/` 를 고치면 version 올려 새 exe. `scripts/check.sh` 5단계 = PC 앱 단위 테스트
+- 검증: PC 앱 단위 9 (`node --test`: 주소 정리·거부, 같은 사이트·밖 링크·안내 화면 판별, 오류 문구, 설정 저장/깨진 파일, 창 위치) +
+  실제 Electron 흐름 10 (`test/app.e2e.js`, xvfb + Playwright, 가짜 서버 = Caddy basic auth 흉내: 처음 실행 연결 설정 → 인터넷 http 거부 → 비밀번호 창 → 틀림 '틀렸어요' → 맞음+기억(auth.bin 평문 아님)
+  → 서버 화면엔 window.desktop 없음 → 앱 안 링크 창 안·밖 링크 기본 브라우저(file: 무시) → 서버 꺼짐 안내 → 다시 시도 → 다시 켜면 저장값으로 바로 연결·창 위치 → 서버 비밀번호 바뀜 → 취소 안내), 3번 연속 통과.
+  고친 것: 비밀번호 창 위쪽 잘림(높이), 취소 때 서버 401 화면이 안내 화면을 덮던 경쟁(불러오기 끝난 뒤 안내).
+  실제 `app.main`(종목마스터만 임시 캐시) + 빌드된 화면을 접속 비밀번호 서버 뒤에 두고 PC 앱으로 열어 앱 로그인 화면·`/api/health` 200·콘솔 오류 없음 확인(스크린샷).
+  exe 안 파일 목록·아이콘(7크기)·버전 정보 확인. `bash scripts/check.sh` 통과 (pytest 462, 화면 98/98, PC 앱 단위 9).
+  AI 모의투자·KIS 판단 반영: 안 함 (판단 로직 변화 없음 — 화면을 여는 창). PC 앱: 새 exe 1.0.0.
+  **실기기 미검증**: 실제 Windows 에서 exe 실행(SmartScreen 경고·DPAPI 저장·작업 표시줄 아이콘)은 사용자가 확인
+
 ## 알려진 이슈 / 확인 필요
+- [ ] **PC 앱(exe) 1.0.0 실제 Windows 미검증 (2026-12-16)** — 이 환경(Linux)에서 Electron 흐름은 시험했지만 Windows 에서 portable exe 실행은 못 해 봄. 처음 실행 때 "Windows의 PC 보호" → 추가 정보 → 실행, 접속 비밀번호 '기억'(DPAPI)이 다시 켜도 유지되는지 확인. 설치형은 Windows 에서 `npm run dist:setup` 으로만
 - [ ] **장기 AI 실서버 미검증 (2026-12-02)** — 국내 전 종목 장기 순위(`longpick.kr_table`, kr_daily.pkl 약 3년 일봉)와 KIS 주문은 가짜 데이터·과거 시뮬레이션으로만 확인.
   국내 기본이 반반(장기)라 다음 판단부터 순위 상위 10종목을 1회 한도씩 사고, 20위 밖이면 팖 (예전 반반 AI 종목도 20위 밖이면 정리). 실제 순위는 `GET /api/kis/status` 판단 기록의 매수 사유로 확인.
   검증 표본은 '지금 살아 있는 종목'이라 종목 쪽 수익이 실제보다 좋게 나옴 — 실제 성과는 모의투자로 지수와 비교해 볼 것.

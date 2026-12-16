@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 프로젝트 개요
 
-개인용 주식 투자 웹앱 — 국내(KOSPI/KOSDAQ) + 미국(NYSE/NASDAQ) 시장. 백엔드: FastAPI + SQLite. 프론트엔드: React + TypeScript + Vite. Windows PC 로컬 전용 배포. Electron 데스크탑 래퍼는 추후 목표.
+개인용 주식 투자 웹앱 — 국내(KOSPI/KOSDAQ) + 미국(NYSE/NASDAQ) 시장. 백엔드: FastAPI + SQLite. 프론트엔드: React + TypeScript + Vite. Windows PC 로컬 + 클라우드 서버 배포. PC 앱(exe) = `desktop/` Electron '주소 연결형' (서버 화면을 여는 창 — `docs/desktop.md`).
 
 ## 앱 실행
 
@@ -18,6 +18,8 @@ PC마다 아래 방법 중 **하나만** 쓴다 (섞으면 헷갈림). 모든 �
 | **클라우드 (24시간)** — Oracle Cloud Always Free VM + DuckDNS | 서버 | `docs/setup-cloud.md` | 서버에서 `bash deploy/setup-server.sh` (처음) / `bash deploy/update.sh` (업데이트). `docker-compose.cloud.yml`: Caddy(HTTPS·접속 비밀번호·빌드된 화면·/api 프록시) + backend(비공개) |
 
 두 방법을 같은 PC에서 동시에 켜면 포트(8000, 5173) 충돌.
+
+**PC 앱 (exe)**: `StockApp-<버전>-portable.exe` 실행(설치 없음) → 클라우드 주소 또는 이 PC 에서 켠 앱(`http://localhost:5173`)에 연결. 화면·기능은 서버에서 받아 오므로 서버만 업데이트하면 exe 는 그대로 (`docs/desktop.md`).
 
 **최신 코드 받기 (공통, 실행 전):**
 ```powershell
@@ -54,6 +56,7 @@ npm run dev
 | 인증·보안·관리자·회원가입·KIS 주문 자동 매매 결정 사항 · 서버 명령(`create_admin.py`) | `docs/auth.md` |
 | AI 판단 흐름·기본값·퀀트 확인 결과·판단을 보는 화면/API | `docs/ai-decision.md` |
 | KIS 모의투자 주문 운영 | `docs/kis-mock-trading.md` |
+| PC 앱(exe) — 설치·파일·exe 만들기·앞으로 작업할 때 확인할 것 | `docs/desktop.md` |
 | 설치 (직접 / Docker / 클라우드) | `docs/setup-local.md` · `docs/setup-docker.md` · `docs/setup-cloud.md` |
 | 작업 이력 · 명령어 · 알려진 이슈 | `PROGRESS.md` |
 
@@ -102,12 +105,13 @@ npm run dev
 수정한 내용은 아래를 **모두** 확인한 뒤에 커밋·push 한다. 하나라도 실패하면 push 하지 않고 고친다.
 수정이 여러 군데면 **기능 하나 고칠 때마다 그 기능의 단위 테스트를 돌리고**, 마지막에 전체 점검을 한 번 더 돌린다.
 
-1. **전체 점검 한 번에** (저장소 루트): `bash scripts/check.sh` — 아래 4단계를 순서대로 실행, 하나라도 실패하면 멈춤
+1. **전체 점검 한 번에** (저장소 루트): `bash scripts/check.sh` — 아래 5단계를 순서대로 실행, 하나라도 실패하면 멈춤
    1. 백엔드 문법·import (`compileall` + 가짜 KIS 값으로 `import app.main`)
    2. 백엔드 단위·API 테스트: `cd backend && python -m pytest` (`backend/tests/`, 외부 API 를 부르지 않음, 메모리 DB)
    3. 프론트 타입 검사·빌드: `cd frontend && npm run build` (`tsc -b` 포함 — 클라우드 서버는 이 빌드 결과를 그대로 씀)
    4. 화면 테스트: `cd frontend && node e2e/smoke.mjs` (빌드된 화면 + 가짜 API(`e2e/fixtures.mjs`), Playwright —
       화면별 표시·콘솔 오류·밝은/어두운 모드·폭 390px 가로 스크롤·주요 클릭 흐름). 스크린샷: `E2E_SHOTS=폴더`
+   5. PC 앱 단위 테스트: `cd desktop && node --test test/lib.test.js`
 2. **테스트를 같이 추가한다** (고친 기능마다)
    - 백엔드 계산·서비스 → `backend/tests/test_<모듈>.py` 에 단위 테스트. 경계값(빈 목록·NaN·0·데이터 부족·시간 경계)과 오류 경로 포함.
      외부 호출(`kis_client._get`·`_fred`·yfinance 등)은 `monkeypatch` 로 가짜 함수로 바꾼다 (`tests/conftest.py` 의 `run`, `api_client`).
@@ -119,8 +123,12 @@ npm run dev
    - 예측·학습 로직은 "미래 데이터 미사용"을 함께 확인 (이후 데이터를 바꿔도 그날 결과가 같아야 함 — `tests/test_core.py` 참고).
 4. **실행 방법별 영향 확인**: `requirements.txt`·`package.json`·Dockerfile·`docker-compose*.yml`·`deploy/` 를 바꿨으면 해당 방법(직접 설치 / Docker / 클라우드)의 설치·실행 절차와 docs 가 맞는지 확인.
    (테스트 도구는 `backend/requirements-dev.txt`(pytest) — 앱 실행용 requirements.txt 에는 넣지 않는다)
-5. **문서만 바꾼 경우**: 문서에 적은 파일 경로·명령어·API 경로·설정값이 실제 코드와 같은지 확인.
-6. **기록**: PROGRESS.md 작업 이력에 `검증:` 줄로 무엇을 어떻게 테스트했는지 적는다 (테스트 개수 포함). 실제 KIS·외부 API 로 확인하지 못한 부분은 **"실서버 미검증"** 으로 분명히 적고 "알려진 이슈"에 남긴다 (사용자가 pull 후 그 부분을 확인할 수 있게).
+5. **PC 앱(exe) 도 같이** (사용자 요청 2026-12-16): 화면·API 만 고쳤으면 exe 는 다시 만들 필요 없음 (서버에서 받아 옴).
+   새 창 링크·`window.open`·파일 내려받기·사이트 밖 이동·로그인 헤더·Caddy 접속 비밀번호·CSP·이 PC 포트를 바꿨거나 `desktop/` 를 고쳤으면
+   `cd desktop && npm test && xvfb-run -a npm run test:app` 로 확인하고, `desktop/` 를 고쳤으면 `version` 을 올려 `npm run dist` 로 새 exe 를 만들어 사용자에게 전달 (`docs/desktop.md`).
+   PROGRESS `검증:` 줄에 "PC 앱: 다시 만들 필요 없음 / 확인함 / 새 exe 버전" 을 적는다.
+6. **문서만 바꾼 경우**: 문서에 적은 파일 경로·명령어·API 경로·설정값이 실제 코드와 같은지 확인.
+7. **기록**: PROGRESS.md 작업 이력에 `검증:` 줄로 무엇을 어떻게 테스트했는지 적는다 (테스트 개수 포함). 실제 KIS·외부 API 로 확인하지 못한 부분은 **"실서버 미검증"** 으로 분명히 적고 "알려진 이슈"에 남긴다 (사용자가 pull 후 그 부분을 확인할 수 있게).
 
 ## AI 기능 반영 규칙 (사용자 결정 2026-11-26)
 
@@ -139,6 +147,6 @@ npm run dev
 ## 작업 기록 규칙
 
 `PROGRESS.md`가 작업 이력·명령어·알려진 이슈의 단일 기록이다 (설치 절차만 `docs/setup-local.md`, `docs/setup-docker.md`, `docs/setup-cloud.md` 로 분리). 작업 시작 전 먼저 읽고, 작업을 마칠 때마다(커밋 전) 다음을 갱신한다:
-- "작업 이력"에 이번 작업 요약 + `검증:` 줄 추가 (날짜, 커밋 해시) — "테스트 후 반영 규칙" 6번
+- "작업 이력"에 이번 작업 요약 + `검증:` 줄 추가 (날짜, 커밋 해시) — "테스트 후 반영 규칙" 7번
 - 새로 생긴 명령어/점검 URL은 "자주 쓰는 명령어"에 추가
 - 해결된 이슈는 체크, 새로 발견한 이슈는 "알려진 이슈"에 추가

@@ -1,0 +1,85 @@
+/* 이 앱의 안내 화면 (연결 설정·연결 실패·접속 비밀번호) — 색은 웹앱 index.css 와 같은 값 */
+:root {
+  --bg: #0a0a0f;
+  --card: #16161e;
+  --border: #2a2a3a;
+  --text: #e8e8f0;
+  --sub: #8888a0;
+  --accent: #4f8ef7;
+  --accent-hover: #3a7ae0;
+  --on-accent: #ffffff;
+  --red: #f87171;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f5f5f5;
+    --card: #ffffff;
+    --border: #dddddd;
+    --text: #1f1f1f;
+    --sub: #4f4f4f;
+    --accent: #006ce1;
+    --accent-hover: #0059ba;
+    --red: #d93636;
+    color-scheme: light;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.6 "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.card {
+  width: 100%;
+  max-width: 520px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 28px;
+}
+.card.small { max-width: 400px; padding: 22px; }
+body.dialog { padding: 12px; }
+.brand { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.brand img { width: 36px; height: 36px; }
+.brand b { font-size: 18px; }
+h1 { font-size: 20px; margin: 0 0 6px; }
+p { margin: 0 0 14px; color: var(--sub); }
+label { display: block; font-size: 13px; color: var(--sub); margin: 14px 0 6px; }
+input[type="text"], input[type="password"] {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 15px;
+}
+input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.check { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: var(--sub); font-size: 13px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 18px; }
+button {
+  padding: 10px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font-size: 15px;
+  cursor: pointer;
+}
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button.primary:hover { background: var(--accent-hover); }
+button:disabled { opacity: 0.6; cursor: default; }
+.or { display: flex; align-items: center; gap: 10px; color: var(--sub); font-size: 13px; margin: 22px 0 4px; }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
+.preset { width: 100%; text-align: left; margin-top: 8px; }
+.preset small { display: block; color: var(--sub); font-size: 12px; }
+.err { color: var(--red); min-height: 1.6em; margin: 10px 0 0; font-size: 14px; }
+.mono { font-family: Consolas, monospace; word-break: break-all; }
+.foot { margin-top: 18px; font-size: 12px; color: var(--sub); }
